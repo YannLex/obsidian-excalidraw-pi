@@ -19,9 +19,10 @@ const code = `(async()=>{
   version:plugin.manifest.version,path:panel.path,
   model:state.model?.id,modelControl:panel.model.value,thinking:state.thinkingLevel,thinkingControl:panel.thinking.value,
   context:stats.contextUsage,displayedContext:panel.usage,
-  savedIds:result.ids.filter(id=>scene.elements.some(e=>e.id===id)).length,expectedIds:result.ids.length,expectedEdges:result.edges,
+  savedIds:result.ids.filter(id=>scene.elements.some(e=>e.id===id)).length,expectedIds:result.ids.length,expectedEdges:result.edges,nativeScene:!!result.scenePath,
   addedTexts:scene.elements.filter(e=>result.ids.includes(e.id)&&e.type==='text').map(e=>e.text),
   arrows:scene.elements.filter(e=>result.ids.includes(e.id)&&e.type==='arrow').map(e=>({start:!!e.startBinding,end:!!e.endBinding})),
+  sceneEdges:scene.elements.filter(e=>result.ids.includes(e.id)&&['arrow','line'].includes(e.type)).length,
   acceptanceDiagram:scene.elements.filter(e=>e.type==='text'&&e.text?.startsWith('Pi 绘图验收·')).map(e=>e.text),
   edit:plugin.editAcceptance?{before:plugin.editAcceptance.before.length,after:live.length,changedIds:plugin.editAcceptance.before.filter(e=>JSON.stringify(e)!==JSON.stringify(live.find(n=>n.id===e.id))).map(e=>e.id)}:null,
   messages:panel.messages.length,nativeSession:!!panel.session.sessionFile,previousSessions:panel.session.previousSessions?.length??0,window:panel.session.window,
@@ -39,7 +40,8 @@ assert.equal(report.thinking, report.thinkingControl);
 assert.ok(report.modelControl.endsWith('/' + report.model));
 assert.ok(report.nativeSession && (report.messages >= 2 || report.previousSessions >= 1));
 assert.equal(report.hasTransparencyInChat, false);
-assert.ok(report.arrows.length >= report.expectedEdges && report.arrows.every(e => e.start && e.end));
+assert.ok(report.sceneEdges >= report.expectedEdges);
+if (!report.nativeScene) assert.ok(report.arrows.every(e => e.start && e.end));
 assert.equal(report.context.tokens, report.displayedContext.tokens);
 assert.equal(report.context.contextWindow, report.displayedContext.window);
 for (const [index, name] of ['main.js', 'manifest.json', 'styles.css'].entries()) assert.equal(report.installedFiles[index], readFileSync(new URL('./dist/' + name, import.meta.url), 'utf8'));

@@ -40,7 +40,9 @@ export async function applyPlan({ app, view, snapshot, plan, createEA }) {
     const originX = live.length ? Math.min(...live.map(e => e.x)) : 0;
     const originY = live.length ? Math.max(...live.map(e => e.y + e.height)) + 140 : 0;
     if (plan.kind === 'scene') {
-      for (const element of prepareScene(plan.elements, { x: originX, y: originY }, live.map(e => e.id))) ea.elementsDict[element.id] = element;
+      const imported = prepareScene(plan.elements, { x: originX, y: originY }, live.map(e => e.id));
+      const library = view.containerEl.ownerDocument.defaultView.ExcalidrawLib;
+      for (const element of library.restoreElements(imported, null, { refreshDimensions: true, repairBindings: true })) ea.elementsDict[element.id] = element;
     }
     const nodeIds = new Map();
     for (const n of plan.nodes) {
@@ -75,7 +77,7 @@ export async function applyPlan({ app, view, snapshot, plan, createEA }) {
     }
     const ids = ea.getElements().map(e => e.id);
     assertTarget();
-    if (!await ea.addElementsToView(false, false, true, plan.kind === 'scene')) throw Error('Excalidraw 写入失败');
+    if (!await ea.addElementsToView(false, false, true, false)) throw Error('Excalidraw 写入失败');
     await view.save(false, true);
     assertTarget();
     const readback = view.excalidrawAPI.getSceneElements().filter(e => !e.isDeleted);

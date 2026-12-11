@@ -399,12 +399,14 @@ export class ChatPanel {
       this.status.textContent = 'Pi 正在思考…';
       const prompt = `/skill:excalidraw-diagram 用户要求：${message}\n草稿目录：${this.draftDir}\n交付 plain .excalidraw 草稿，最终返回 kind=scene 与 scenePath，由插件导入实时画布。请实际读取 Skill 的 color-palette.md 与 text-metrics.md 并执行几何验证；如需要渲染，使用 Skill 自带脚本。修改现有元素可以使用 kind=drawing 的 updates。\n目标画布：${snapshot.path}\n当前元素（selected=true 是选中元素；所有新增元素由插件统一放到现有图形下方空白处）：\n${JSON.stringify(context)}`;
       let raw = await this.client.prompt(prompt, () => { if (!this.destroyed) this.status.textContent = 'Pi 正在生成绘图…'; });
+      const skillTools = this.client.toolEvents.slice();
       let plan;
       try { plan = await loadScene(parsePlan(raw, context), this.draftDir); }
       catch (error) {
         if (this.cancelled || this.destroyed) throw Error('已取消');
         this.status.textContent = '正在纠正绘图格式…';
         raw = await this.client.prompt(`/skill:excalidraw-diagram 绘图格式校验失败：${error.message}。请纠正草稿并重新输出符合画布桥接约定的纯 JSON，包含实际绘图操作或 scenePath。原请求：${prompt}`);
+        skillTools.push(...this.client.toolEvents);
         plan = await loadScene(parsePlan(raw, context), this.draftDir);
       }
       if (this.destroyed || this.cancelled) throw Error('已取消');
@@ -417,7 +419,7 @@ export class ChatPanel {
         const result = await applyPlan({ app: this.plugin.app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
         this.lastResult = result;
         this.session.lastResult = result;
-        answer.skillEvidence = { skill: this.drawingSkill.name, source: this.drawingSkill.sourceInfo?.path, tools: this.client.toolEvents.slice(), scenePath: result.scenePath };
+        answer.skillEvidence = { skill: this.drawingSkill.name, source: this.drawingSkill.sourceInfo?.path, tools: skillTools, scenePath: result.scenePath };
         answer.text = plan.message;
         answer.receipt = `✓ 已写入并保存 · ${result.nodes} 个节点 · ${result.edges} 条连接${result.updates ? ' · ' + result.updates + ' 处修改' : ''} · 本地 Skill`;
         rendered.text.textContent = answer.text;
