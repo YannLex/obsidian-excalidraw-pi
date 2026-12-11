@@ -26,9 +26,10 @@ class Setting {
   setName(name) { this.name = name; return this; }
   setDesc() { return this; }
   add(type, callback) {
-    this.control = { setValue() { return this; }, setLimits() { return this; }, setDynamicTooltip() { return this; }, setPlaceholder() { return this; }, setButtonText() { return this; }, onChange(cb) { this.change = cb; return this; }, onClick(cb) { this.click = cb; return this; } };
+    this.control = { setValue() { return this; }, addOption() { return this; }, setLimits() { return this; }, setDynamicTooltip() { return this; }, setPlaceholder() { return this; }, setButtonText() { return this; }, onChange(cb) { this.change = cb; return this; }, onClick(cb) { this.click = cb; return this; } };
     callback(this.control);return this;
   }
+  addDropdown(cb) { return this.add('dropdown', cb); }
   addToggle(cb) { return this.add('toggle', cb); }
   addSlider(cb) { return this.add('slider', cb); }
   addTextArea(cb) { return this.add('textarea', cb); }
@@ -37,7 +38,7 @@ class Setting {
 }
 async function setup(saved = null) {
   const module = { exports: {} };
-  const obsidian = { Plugin, PluginSettingTab, Setting, Notice: class {}, setIcon() {} };
+  const obsidian = { getLanguage:()=>'zh', Plugin, PluginSettingTab, Setting, Notice: class {}, setIcon() {} };
   runInNewContext(source, { module, exports: module.exports, require: s => s === 'obsidian' ? obsidian : s === 'electron' ? {clipboard:{writeText(){}}} : require(s), process, console, setTimeout, clearTimeout });
   const app = { workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [] } };
   const plugin = new module.exports.default(app);
@@ -66,7 +67,7 @@ function sessionPanel(result = {}) {
   class Component { load() {} unload() { this.unloaded=true; } }
   const markdownCalls=[];
   const MarkdownRenderer={async render(app,markdown,el,path,component){markdownCalls.push({markdown,path,component});if(result.markdownRender)await result.markdownRender(markdown);el.textContent='rendered:'+markdown;}};
-  runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {}, Component, MarkdownRenderer } : s === 'electron' ? {clipboard:{writeText(text){clipboardWrites.push(text)}}} : require(s), process, console, setTimeout, clearTimeout });
+  runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {}, Component, MarkdownRenderer, getLanguage:()=>'zh' } : s === 'electron' ? {clipboard:{writeText(text){clipboardWrites.push(text)}}} : require(s), process, console, setTimeout, clearTimeout });
   const panel = Object.create(module.exports.ChatPanel.prototype);
   const old = { messages: [{ role: 'user', text: 'old conversation' }], sessionFile: 'old.jsonl', window: {x:20,y:30,width:380,height:440}, lastResult: {ids:['old-drawing']} };
   const calls = [];
@@ -74,7 +75,7 @@ function sessionPanel(result = {}) {
     path: 'canvas', session: old, messages: old.messages, lastResult: old.lastResult,
     client: { closed: false, async request(type) { calls.push(type); return result; } },
     plugin: { settings: {piEnabled:true}, data: {sessions:{canvas:old}}, async persist() {} },
-    status:{textContent:''}, history:{replaceChildren(){}}, input:{value:'draft',focus(){}},
+    status:{textContent:'',setAttribute(){}}, history:{replaceChildren(){}}, input:{value:'draft',focus(){}},
     setBusy() {}, updateUsage() {}, el() {}, renderConversation() {}, renderSessionList() {},
     async refreshConfiguration() { this.session.sessionFile='new.jsonl'; }, async refreshUsage() {},
   });
@@ -189,4 +190,17 @@ test('streaming Markdown updates retain the latest source and final text cancels
  await rendered.renderText('**partial',true);await rendered.renderText('**partial**',true);
  assert.equal(message.text,'**partial**');await new Promise(resolve=>setTimeout(resolve,100));assert.equal(markdownCalls.at(-1).markdown,'**partial**');
  await rendered.renderText('stale',true);await rendered.renderText('final');await new Promise(resolve=>setTimeout(resolve,100));assert.equal(markdownCalls.at(-1).markdown,'final');panel.clearMessageRenders();
+});
+
+test('language changes refresh UI without reconnecting Pi or replacing custom prompts',async()=>{
+ const s=await setup();let refreshed=0;for(const p of s.plugin.panels.values())p.updateLanguage=()=>refreshed++;
+ await s.row('System prompt').control.change('user-authored instructions');await s.row('语言').control.change('en');
+ assert.equal(s.plugin.language,'en');assert.ok(s.row('Background transparency'));assert.equal(refreshed,1);assert.equal(s.count(),0);assert.equal(s.plugin.settings.systemPrompt,'user-authored instructions');
+ await s.row('Default prompt').control.click();assert.match(s.plugin.settings.systemPrompt,/You are chatting/);
+});
+test('English renders progress and copy labels but preserves original message Markdown',async()=>{
+ const {panel}=sessionPanel();panel.plugin.language='en';messageElements(panel);const message={role:'assistant',text:'**发送**',progress:[{kind:'thinking',title:'思考',state:'done',text:'原文保留'}]};
+ const rendered=panel.renderMessage(message);await rendered.renderText(message.text);
+ assert.equal(message.text,'**发送**');assert.equal(rendered.row.children.find(el=>el.className.includes('edpi-copy')).attributes['aria-label'],'Copy message');
+ const progress=rendered.row.children.find(el=>el.className==='edpi-progress');assert.equal(progress.children[0].textContent,'Work process · 1');assert.equal(progress.children[1].children[0].textContent,'Thinking · Done');panel.clearMessageRenders();
 });

@@ -6,8 +6,20 @@
 .edpi-root.edpi-sized .edpi-chat { width: 100%; height: 100%; max-height: none; }
 .edpi-root.edpi-sized .edpi-messages { flex: 1; min-height: 0; max-height: none; }
 .edpi-moving { user-select: none; }
-.edpi-root button.edpi-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: nwse-resize; touch-action: none; color: var(--text-muted); }
+.edpi-root button.edpi-resize { position: absolute; z-index: 2; padding: 0; border: 0; background: transparent; box-shadow: none; touch-action: none; color: var(--text-muted); }
 .edpi-resize svg { width: 12px; height: 12px; }
+.edpi-root button.edpi-resize-n, .edpi-root button.edpi-resize-s { left: 14px; right: 14px; height: 8px; width: auto; cursor: ns-resize; }
+.edpi-root button.edpi-resize-n { top: -4px; }
+.edpi-root button.edpi-resize-s { bottom: -4px; }
+.edpi-root button.edpi-resize-e, .edpi-root button.edpi-resize-w { top: 14px; bottom: 14px; width: 8px; height: auto; cursor: ew-resize; }
+.edpi-root button.edpi-resize-e { right: -4px; }
+.edpi-root button.edpi-resize-w { left: -4px; }
+.edpi-root button.edpi-resize-nw, .edpi-root button.edpi-resize-ne, .edpi-root button.edpi-resize-sw, .edpi-root button.edpi-resize-se { width: 16px; height: 16px; }
+.edpi-root button.edpi-resize-nw { top: -4px; left: -4px; cursor: nwse-resize; }
+.edpi-root button.edpi-resize-ne { top: -4px; right: -4px; cursor: nesw-resize; }
+.edpi-root button.edpi-resize-sw { bottom: -4px; left: -4px; cursor: nesw-resize; }
+.edpi-root button.edpi-resize-se { bottom: -4px; right: -4px; cursor: nwse-resize; }
+
 .edpi-head strong { flex: 1; }
 .edpi-accent { color: var(--interactive-accent); }
 .edpi-agent, .edpi-target, .edpi-muted { color: var(--text-muted); font-size: var(--font-ui-smaller); }

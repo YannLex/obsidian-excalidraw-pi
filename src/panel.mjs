@@ -8,7 +8,8 @@ import { updateProgress, finishProgress } from './progress.mjs';
 import { PiClient } from './pi-client.mjs';
 import { parsePlan, contextUsage } from './plan.mjs';
 import { captureCanvas, applyPlan } from './canvas.mjs';
-import { fitWindow } from './window-geometry.mjs';
+import { translate } from './i18n.mjs';
+import { fitWindow, resizeWindow } from './window-geometry.mjs';
 import { loadScene } from './scene.mjs';
 import { drawingPaths } from './native-output.mjs';
 
@@ -23,7 +24,7 @@ export class ChatPanel {
     this.messages = this.session.messages;
     this.collapsed = false;
     this.root = this.el('div', 'edpi-root');
-    this.root.setAttribute('aria-label', 'Excalidraw Pi 绘图助手');
+    this.localize(this.root, 'Excalidraw Pi 绘图助手', 'aria-label');
     this.root.addEventListener('keydown', event => event.stopPropagation());
     this.root.addEventListener('pointerdown', event => event.stopPropagation());
     view.contentEl.classList.add('edpi-host');
@@ -31,38 +32,38 @@ export class ChatPanel {
     this.restore = this.button(this.root, '✦ 绘图 · Pi', () => this.setCollapsed(false), 'edpi-restore');
     this.restore.hidden = true;
     this.chat = this.el('section', 'edpi-chat', this.root);
-    this.chat.setAttribute('aria-label', 'Pi 绘图聊天');
+    this.localize(this.chat, 'Pi 绘图聊天', 'aria-label');
     const head = this.el('div', 'edpi-head', this.chat);
     this.el('span', 'edpi-accent', head, '✦');
-    this.el('strong', '', head, '绘图助手');
+    this.ui('strong', '', head, '绘图助手');
     this.el('span', 'edpi-agent', head, 'Pi');
     this.newSessionButton = this.iconButton(head, 'plus', '新会话', () => this.newSession());
     this.historyButton = this.iconButton(head, 'history', '历史会话', () => this.toggleSessionList());
     this.historyButton.setAttribute('aria-expanded', 'false');
     this.iconButton(head, 'settings-2', '打开插件设置', () => plugin.openSettings());
     this.iconButton(head, 'minus', '收起聊天', () => this.setCollapsed(true));
-    head.title = '拖动标题栏移动窗口';
+    this.localize(head, '拖动标题栏移动窗口', 'title');
     head.addEventListener('pointerdown', event => {
       if (!event.target.closest('button, input, select, textarea')) this.startGesture(event, 'move');
     });
-    this.el('div', 'edpi-target', this.chat, '当前画布 · ' + view.file.basename);
+    this.ui('div', 'edpi-target', this.chat, '当前画布 · {name}', { name: view.file.basename });
     this.sessionList = this.el('div', 'edpi-session-list', this.chat);
-    this.sessionList.setAttribute('aria-label', '当前画布的历史会话');
+    this.localize(this.sessionList, '当前画布的历史会话', 'aria-label');
     this.sessionList.hidden = true;
     this.history = this.el('div', 'edpi-messages', this.chat);
-    this.history.setAttribute('aria-label', '聊天记录');
+    this.localize(this.history, '聊天记录', 'aria-label');
     this.history.setAttribute('role', 'log');
     this.renderConversation();
     const composer = this.el('div', 'edpi-composer', this.chat);
     this.input = this.el('textarea', '', composer);
-    this.input.placeholder = '描述要画或调整的内容…';
-    this.input.setAttribute('aria-label', '绘图聊天输入');
+    this.localize(this.input, '描述要画或调整的内容…', 'placeholder');
+    this.localize(this.input, '绘图聊天输入', 'aria-label');
     this.input.value = this.session.draft ?? '';
     this.input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); this.send(); }
     });
     const actions = this.el('div', 'edpi-actions', composer);
-    this.status = this.el('span', 'edpi-status', actions, '正在连接 Pi…');
+    this.status = this.ui('span', 'edpi-status', actions, '正在连接 Pi…');
     this.status.setAttribute('role', 'status');
     this.status.setAttribute('aria-live', 'polite');
     this.sendButton = this.button(actions, '发送', () => this.send(), 'edpi-send');
@@ -70,27 +71,29 @@ export class ChatPanel {
     this.stopButton.hidden = true;
     const meta = this.el('div', 'edpi-meta', this.chat);
     this.model = this.el('select', 'edpi-model', meta);
-    this.model.setAttribute('aria-label', '当前 Pi 模型');
-    this.option(this.model, '', '加载模型…');
+    this.localize(this.model, '当前 Pi 模型', 'aria-label');
+    this.localize(this.el('option', '', this.model), '加载模型…');
     this.model.addEventListener('change', () => this.configure('model'));
     this.thinking = this.el('select', 'edpi-thinking', meta);
-    this.thinking.setAttribute('aria-label', 'Thinking level');
-    this.option(this.thinking, '', 'Thinking…');
+    this.localize(this.thinking, 'Thinking level', 'aria-label');
+    this.localize(this.el('option', '', this.thinking), 'Thinking…');
     this.thinking.addEventListener('change', () => this.configure('thinking'));
     this.usageButton = this.button(meta, '', () => { this.usageDetails.hidden = !this.usageDetails.hidden; this.usageButton.setAttribute('aria-expanded', String(!this.usageDetails.hidden)); }, 'edpi-usage');
     this.usageButton.setAttribute('aria-expanded', 'false');
     this.ring = this.el('span', 'edpi-ring', this.usageButton);
     this.ringText = this.el('span', '', this.ring, '—');
     const usageLabel = this.el('span', 'edpi-usage-label', this.usageButton);
-    this.usageCount = this.el('span', '', usageLabel, '待更新');
-    this.el('span', 'edpi-muted', usageLabel, 'Context');
+    this.usageCount = this.ui('span', '', usageLabel, '待更新');
+    this.ui('span', 'edpi-muted', usageLabel, 'Context');
     this.usageDetails = this.el('div', 'edpi-context-detail', this.chat);
     this.usageDetails.hidden = true;
-    const resize = this.button(this.chat, '', () => {}, 'edpi-resize');
-    resize.setAttribute('aria-label', '调整聊天窗口大小');
-    resize.title = '拖动以调整窗口大小';
-    setIcon(resize, 'grip');
-    resize.addEventListener('pointerdown', event => this.startGesture(event, 'resize'));
+    for (const [direction, label] of Object.entries({ n: '上', e: '右', s: '下', w: '左', nw: '左上', ne: '右上', sw: '左下', se: '右下' })) {
+      const resize = this.button(this.chat, '', () => {}, 'edpi-resize edpi-resize-' + direction);
+      this.localize(resize, '调整聊天窗口大小 · {direction}', 'aria-label', { direction: label });
+      this.localize(resize, '拖动以调整窗口大小', 'title');
+      if (direction === 'se') setIcon(resize, 'grip');
+      resize.addEventListener('pointerdown', event => this.startGesture(event, direction));
+    }
     this.windowObserver = new this.doc.defaultView.ResizeObserver(() => { if (!this.gestureCleanup) this.applyWindow(); });
     this.windowObserver.observe(view.contentEl);
     this.applyWindow();
@@ -98,6 +101,34 @@ export class ChatPanel {
     this.updateAppearance();
     this.setBusy(false);
     this.connect().catch(error => this.connectionError(error));
+  }
+  t(key, values) { return translate(this.plugin.language ?? 'zh', key, values); }
+  localize(element, key, slot = 'text', values = {}) {
+    this.uiEntries ??= new WeakMap();
+    const entries = this.uiEntries.get(element) ?? {};
+    entries[slot] = { key, values };
+    this.uiEntries.set(element, entries);
+    element.setAttribute('data-edpi-' + slot, '');
+    const displayValues = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, ['direction', 'running', 'title', 'state'].includes(name) ? this.t(String(value)) : value]));
+    const value = this.t(key, displayValues);
+    if (slot === 'text') element.textContent = value;
+    else if (slot === 'aria-label') element.setAttribute(slot, value);
+    else element[slot] = value;
+    return element;
+  }
+  ui(tag, className, parent, key, values) { return this.localize(this.el(tag, className, parent), key, 'text', values); }
+  setStatus(key, values) { this.localize(this.status, key, 'text', values); }
+  updateLanguage() {
+    for (const slot of ['text', 'title', 'aria-label', 'placeholder']) {
+      const attribute = 'data-edpi-' + slot;
+      const nodes = [...this.root.querySelectorAll('[' + attribute + ']')];
+      if (this.root.hasAttribute(attribute)) nodes.push(this.root);
+      for (const node of nodes) {
+        const entry = this.uiEntries?.get(node)?.[slot];
+        if (entry) this.localize(node, entry.key, slot, entry.values);
+      }
+    }
+    this.updateUsage(this.usage);
   }
   el(tag, className = '', parent, text) {
     const element = this.doc.createElement(tag);
@@ -107,15 +138,16 @@ export class ChatPanel {
     return element;
   }
   button(parent, text, action, className) {
-    const button = this.el('button', className, parent, text);
+    const button = this.el('button', className, parent);
+    if (text) this.localize(button, text);
     button.type = 'button';
     button.addEventListener('click', action);
     return button;
   }
   iconButton(parent, icon, label, action) {
     const button = this.button(parent, '', action, 'edpi-icon');
-    button.setAttribute('aria-label', label);
-    button.title = label;
+    this.localize(button, label, 'aria-label');
+    this.localize(button, label, 'title');
     setIcon(button, icon);
     return button;
   }
@@ -156,7 +188,7 @@ export class ChatPanel {
       e.stopPropagation();
       const bounds = this.view.contentEl.getBoundingClientRect();
       const dx = e.clientX - startX, dy = e.clientY - startY;
-      this.session.window = fitWindow(mode === 'move' ? { ...start, x: start.x + dx, y: start.y + dy } : { ...start, width: Math.min(start.width + dx, bounds.width - start.x - 12), height: Math.min(start.height + dy, bounds.height - start.y - 12) }, bounds);
+      this.session.window = mode === 'move' ? fitWindow({ ...start, x: start.x + dx, y: start.y + dy }, bounds) : resizeWindow(start, mode, dx, dy, bounds);
       this.applyWindow();
     };
     const finish = e => {
@@ -203,7 +235,7 @@ export class ChatPanel {
     this.clearMessageRenders();
     this.history.replaceChildren();
     for (const message of this.messages) this.renderMessage(message);
-    if (!this.messages.length) this.el('p', 'edpi-welcome', this.history, '直接与本机 Pi 对话。它生成的绘图文件会连接到当前画布。');
+    if (!this.messages.length) this.ui('p', 'edpi-welcome', this.history, '直接与本机 Pi 对话。它生成的绘图文件会连接到当前画布。');
   }
   toggleSessionList() {
     if (!this.sessionList.hidden) { this.renderConversation(); return; }
@@ -214,19 +246,20 @@ export class ChatPanel {
   }
   renderSessionList() {
     this.sessionList.replaceChildren();
-    this.el('strong', 'edpi-session-heading', this.sessionList, '历史会话');
+    this.ui('strong', 'edpi-session-heading', this.sessionList, '历史会话');
     const row = (record, index, current = false) => {
-      const title = record.messages?.find(m => m.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 90) || '新会话';
+      const title = record.messages?.find(m => m.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 90) || this.t('新会话');
       const button = this.button(this.sessionList, '', () => current ? this.renderConversation() : this.switchSession(index), 'edpi-session-row');
-      this.el('span', 'edpi-session-title', button, title);
-      this.el('span', 'edpi-muted', button, `${current ? '当前 · ' : ''}${record.messages?.length ?? 0} 条消息`);
+      if (record.messages?.some(m => m.role === 'user')) this.el('span', 'edpi-session-title', button, title);
+      else this.ui('span', 'edpi-session-title', button, '新会话');
+      this.ui('span', 'edpi-muted', button, current ? '当前 · {count} 条消息' : '{count} 条消息', { count: record.messages?.length ?? 0 });
       button.title = title;
       if (current) button.setAttribute('aria-current', 'true');
     };
     row(this.session, -1, true);
     const archives = this.session.previousSessions ?? [];
     for (let i = archives.length - 1; i >= 0; i--) row(archives[i], i);
-    if (!archives.length) this.el('p', 'edpi-muted', this.sessionList, '暂无历史会话。点击「＋」开始新的会话。');
+    if (!archives.length) this.ui('p', 'edpi-muted', this.sessionList, '暂无历史会话。点击「＋」开始新的会话。');
   }
   async switchSession(index) {
     if (this.busy || this.configuring || this.destroyed || !this.client || this.client.closed) return;
@@ -234,7 +267,7 @@ export class ChatPanel {
     if (!target) return;
     this.configuring = true;
     this.setBusy(false);
-    this.status.textContent = '正在恢复历史会话…';
+    this.setStatus('正在恢复历史会话…');
     try {
       const result = !target.messages?.length && !existsSync(target.sessionFile ?? '') ? await this.client.request('new_session') : await this.client.request('switch_session', { sessionPath: target.sessionFile });
       if (result?.cancelled) throw Error('Pi 取消了会话切换');
@@ -248,9 +281,9 @@ export class ChatPanel {
       await this.refreshConfiguration();
       await this.refreshUsage();
       await this.plugin.persist();
-      this.status.textContent = '历史会话已恢复';
+      this.setStatus('历史会话已恢复');
     } catch (error) {
-      if (!this.destroyed) this.status.textContent = '会话切换失败：' + error.message;
+      if (!this.destroyed) this.setStatus('会话切换失败：{error}', { error: this.t(error.message) });
     } finally {
       this.configuring = false;
       if (!this.destroyed) this.setBusy(false);
@@ -260,7 +293,7 @@ export class ChatPanel {
     if (this.busy || this.configuring || this.destroyed || !this.client || this.client.closed || !this.plugin.settings.piEnabled) return;
     this.configuring = true;
     this.setBusy(false);
-    this.status.textContent = '正在创建新会话…';
+    this.setStatus('正在创建新会话…');
     try {
       const preferences = this.plugin.settings.newSessionDefaults ?? { model: this.model?.value, thinking: this.thinking?.value };
       const result = await this.client.request('new_session');
@@ -278,10 +311,10 @@ export class ChatPanel {
       await this.refreshConfiguration();
       await this.refreshUsage();
       await this.plugin.persist();
-      this.status.textContent = '新会话已就绪';
+      this.setStatus('新会话已就绪');
       this.input.focus();
     } catch (error) {
-      if (!this.destroyed) this.status.textContent = '新会话创建失败：' + error.message;
+      if (!this.destroyed) this.setStatus('新会话创建失败：{error}', { error: this.t(error.message) });
     } finally {
       this.configuring = false;
       if (!this.destroyed) this.setBusy(false);
@@ -296,13 +329,13 @@ export class ChatPanel {
   }
   async connect() {
     if (this.connecting) return this.connecting;
-    if (!this.plugin.settings.piEnabled) { this.status.textContent = '请在插件设置中启用 Pi'; return; }
+    if (!this.plugin.settings.piEnabled) { this.setStatus('请在插件设置中启用 Pi'); return; }
     if (this.client && !this.client.closed) return;
     this.configuring = true;
     const task = (async () => {
       const base = this.plugin.app.vault.adapter.getBasePath();
       const sessionFile = this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined;
-      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, sessionFile, systemPrompt: canvasSystemPrompt(this.plugin.settings.systemPrompt, this.path, base), onTool: tool => { if (!this.destroyed) this.status.textContent = 'Pi 正在执行 ' + tool.name + '…'; } });
+      const client = new PiClient({ command: this.plugin.settings.piCommand, translate: (key, values) => this.t(key, values), cwd: base, sessionFile, systemPrompt: canvasSystemPrompt(this.plugin.settings.systemPrompt, this.path, base), onTool: tool => { if (!this.destroyed) this.setStatus('Pi 正在执行 {tool}…', { tool: tool.name }); } });
       this.client = client;
       client.start();
       const [state, catalog] = await Promise.all([client.request('get_state'), client.request('get_available_models')]);
@@ -315,7 +348,7 @@ export class ChatPanel {
       await this.refreshConfiguration(client);
       await this.refreshUsage(client);
       if (this.destroyed || this.client !== client) return;
-      this.status.textContent = 'Pi 已就绪';
+      this.setStatus('Pi 已就绪');
     })();
     this.connecting = task;
     try { await task; }
@@ -350,7 +383,7 @@ export class ChatPanel {
       await this.refreshUsage();
       this.plugin.settings.newSessionDefaults = { model: this.model.value, thinking: this.thinking.value };
       await this.plugin.persist();
-      this.status.textContent = 'Pi 已就绪';
+      this.setStatus('Pi 已就绪');
     } catch (error) {
       this.connectionError(error);
       await this.refreshConfiguration().catch(() => {});
@@ -368,8 +401,8 @@ export class ChatPanel {
     this.ring.style.setProperty('--edpi-context-used', (percent ?? 0) + '%');
     this.ringText.textContent = percent === null || percent === undefined ? '—' : Math.round(percent) + '%';
     const compact = n => n >= 1000 ? (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k' : String(n);
-    this.usageCount.textContent = usage ? `${usage.tokens === null ? '待更新' : compact(usage.tokens)} / ${compact(usage.window)}` : '待更新';
-    const description = usage ? `Pi 当前上下文：${usage.tokens === null ? '待更新' : usage.tokens.toLocaleString()} / ${usage.window.toLocaleString()} tokens。` : '当前上下文用量暂不可用，首条回复后更新。';
+    this.usageCount.textContent = usage ? `${usage.tokens === null ? this.t('待更新') : compact(usage.tokens)} / ${compact(usage.window)}` : this.t('待更新');
+    const description = usage ? this.t('Pi 当前上下文：{tokens} / {window} tokens。', { tokens: usage.tokens === null ? this.t('待更新') : usage.tokens.toLocaleString(this.plugin.language), window: usage.window.toLocaleString(this.plugin.language) }) : this.t('当前上下文用量暂不可用，首条回复后更新。');
     this.usageButton.setAttribute('aria-label', description);
     this.usageButton.title = description;
     this.usageDetails.textContent = description;
@@ -421,22 +454,22 @@ export class ChatPanel {
       try {
         await clipboard.writeText(message.text ?? '');
         setIcon(copy, 'check');
-        copy.setAttribute('aria-label', '已复制');
-        copy.title = '已复制';
+        this.localize(copy, '已复制', 'aria-label');
+        this.localize(copy, '已复制', 'title');
       } catch {
-        copy.setAttribute('aria-label', '复制失败，请重试');
-        copy.title = '复制失败，请重试';
+        this.localize(copy, '复制失败，请重试', 'aria-label');
+        this.localize(copy, '复制失败，请重试', 'title');
       }
     }, 'edpi-icon edpi-copy');
     const resetCopy = () => {
       setIcon(copy, 'copy');
-      copy.setAttribute('aria-label', '复制消息');
-      copy.title = '复制消息';
+      this.localize(copy, '复制消息', 'aria-label');
+      this.localize(copy, '复制消息', 'title');
     };
     resetCopy();
     copy.addEventListener('pointerleave', resetCopy);
     copy.addEventListener('blur', resetCopy);
-    if (message.receipt) this.el('div', 'edpi-receipt', row, message.receipt);
+    if (message.receipt) this.ui('div', 'edpi-receipt', row, message.receiptKey ?? message.receipt, message.receiptValues);
     this.history.scrollTop = this.history.scrollHeight;
     let progress, summary;
     const nodes = new Map();
@@ -448,7 +481,7 @@ export class ChatPanel {
         summary = this.el('summary', '', progress);
         progress.open = running;
       }
-      summary.textContent = `工作过程 · ${message.progress.length} 项${running ? ' · 执行中' : ''}`;
+      this.localize(summary, '工作过程 · {count} 项{running}', 'text', { count: message.progress.length, running: running ? ' · 执行中' : '' });
       for (const step of message.progress) {
         let node = nodes.get(step);
         if (!node) {
@@ -457,7 +490,7 @@ export class ChatPanel {
           nodes.set(step, node);
         }
         const state = { running: '进行中', done: '完成', error: '失败', interrupted: '已中断' }[step.state];
-        node.title.textContent = `${step.title} · ${state}`;
+        this.localize(node.title, '{title} · {state}', 'text', { title: step.title, state });
         node.body.textContent = [step.args, step.text].filter(Boolean).join('\n\n');
       }
     };
@@ -481,7 +514,7 @@ export class ChatPanel {
       this.renderMessage(this.messages.at(-1));
       answer = { role: 'assistant', text: '', progress: [] };
       rendered = this.renderMessage(answer);
-      this.status.textContent = 'Pi 正在思考…';
+      this.setStatus('Pi 正在思考…');
       let streamed = '';
       const raw = await this.client.prompt(message, delta => {
         if (!this.destroyed) { streamed += delta; rendered.renderText(streamed, true); this.history.scrollTop = this.history.scrollHeight; }
@@ -493,22 +526,24 @@ export class ChatPanel {
       if (this.destroyed || this.cancelled) throw Error('已取消');
       answer.text = raw;
       await rendered.renderText(raw);
-      this.status.textContent = 'Pi 已回复';
+      this.setStatus('Pi 已回复');
       let result;
       try { result = await this.importOutput(raw, snapshot, startedAt); }
-      catch (error) { this.status.textContent = 'Pi 已回复 · 图形导入失败：' + error.message; }
+      catch (error) { this.setStatus('Pi 已回复 · 图形导入失败：{error}', { error: this.t(error.message) }); }
       if (result) {
         this.lastResult = result;
         this.session.lastResult = result;
-        answer.receipt = result.direct ? '✓ 当前画布文件已更新' : `✓ 已导入并保存 · ${result.ids.length} 个元素`;
-        this.el('div', 'edpi-receipt', rendered.row, answer.receipt);
-        this.status.textContent = '绘制完成';
+        answer.receiptKey = result.direct ? '✓ 当前画布文件已更新' : '✓ 已导入并保存 · {count} 个元素';
+        answer.receiptValues = { count: result.ids.length };
+        answer.receipt = this.t(answer.receiptKey, answer.receiptValues);
+        this.ui('div', 'edpi-receipt', rendered.row, answer.receiptKey, answer.receiptValues);
+        this.setStatus('绘制完成');
       }
     } catch (error) {
       if (this.destroyed) return;
-      const text = this.cancelled ? '已取消。' : 'Pi 请求失败：' + error.message;
+      const text = this.cancelled ? this.t('已取消。') : this.t('Pi 请求失败：{error}', { error: this.t(error.message) });
       if (answer?.progress) finishProgress(answer.progress, true);
-      this.status.textContent = this.cancelled ? '已停止' : '请求失败';
+      this.setStatus(this.cancelled ? '已停止' : '请求失败');
       if (rendered) { answer.text = text; await rendered.renderText(text); rendered.row.classList.add('edpi-error'); }
       else { answer = { role: 'assistant', text }; this.renderMessage(answer); }
     } finally {
@@ -558,12 +593,12 @@ export class ChatPanel {
   }
   async stop() {
     this.cancelled = true;
-    this.status.textContent = '正在停止…';
+    this.setStatus('正在停止…');
     await this.client?.abort().catch(error => this.connectionError(error));
   }
   connectionError(error) {
     if (this.destroyed) return;
-    this.status.textContent = 'Pi 连接失败：' + error.message;
+    this.setStatus('Pi 连接失败：{error}', { error: this.t(error.message) });
     this.status.title = this.status.textContent;
     this.setBusy(!!this.busy);
   }

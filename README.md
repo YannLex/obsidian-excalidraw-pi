@@ -2,15 +2,16 @@
 
 A floating local-Pi chat panel inside an Obsidian Excalidraw canvas. Keep the canvas large while asking Pi to create or change editable diagrams.
 
-**Beta 0.5.4 · Desktop only · MIT**
+**Beta 0.6.0 · Desktop only · MIT**
 
-[Download the Beta](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.4) · [Installation / 安装说明](INSTALL.md) · [Report an issue](https://github.com/YannLex/obsidian-excalidraw-pi/issues)
+[Download the Beta](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.6.0) · [Installation / 安装说明](INSTALL.md) · [Report an issue](https://github.com/YannLex/obsidian-excalidraw-pi/issues)
 
 Available in the [Obsidian Community Plugins directory](https://community.obsidian.md/plugins/excalidraw-pi-assistant). Use **Add to Obsidian** on that page, or install the ZIP from GitHub Releases.
 
 ## Features
 
-- Drag and resize the floating panel; set its background transparency in plugin settings.
+- Drag the floating panel and resize it from any edge or corner; set its background transparency in plugin settings.
+- Use English or Simplified Chinese, automatically following Obsidian or selected in plugin settings. Language changes preserve active Pi sessions and original chat content.
 - Chat with your own local Pi, using its existing models, authentication, tools, extensions, and Skills.
 - Select a model and thinking level. New sessions remember your latest manual choices.
 - Start sessions with **+**, and view or resume previous sessions for the current canvas.
@@ -25,7 +26,7 @@ Available in the [Obsidian Community Plugins directory](https://community.obsidi
 - Obsidian desktop, with the [Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin) installed and enabled.
 - A working local [Pi coding agent](https://github.com/earendil-works/pi/tree/main/packages/coding-agent), with a model already configured. Pi is installed separately and is not included in this plugin.
 
-This Beta has been tested on macOS. Windows and Linux have not been tested. Mobile is unsupported. The interface is currently primarily Chinese.
+This Beta has been tested on macOS. Windows and Linux have not been tested. Mobile is unsupported. The interface supports English and Simplified Chinese.
 
 ## Quick installation
 
@@ -33,7 +34,7 @@ Install from the [community directory](https://community.obsidian.md/plugins/exc
 
 For manual installation:
 
-1. Download **`excalidraw-pi-assistant-0.5.4-beta.zip`** from the [Release](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.4). Do not use GitHub's automatically generated “Source code” archive for installation.
+1. Download **`excalidraw-pi-assistant-0.6.0-beta.zip`** from the [Release](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.6.0). Do not use GitHub's automatically generated “Source code” archive for installation.
 2. Extract it and copy the `excalidraw-pi-assistant` folder into `<Vault>/.obsidian/plugins/`.
 3. Restart Obsidian. In **Settings → Community plugins**, enable **Excalidraw Pi Assistant**.
 4. Open an Excalidraw drawing. If Pi cannot connect, set its executable path in this plugin's settings and choose **重新连接** (Reconnect).

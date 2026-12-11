@@ -16,7 +16,7 @@ Open the [community directory listing](https://community.obsidian.md/plugins/exc
 
 Alternatively, install manually with the Beta ZIP:
 
-Download **[excalidraw-pi-assistant-0.5.4-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.4/excalidraw-pi-assistant-0.5.4-beta.zip)**.
+Download **[excalidraw-pi-assistant-0.6.0-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.6.0/excalidraw-pi-assistant-0.6.0-beta.zip)**.
 
 Extract the ZIP. Copy its `excalidraw-pi-assistant` folder to the `plugins` folder inside your Vault's configuration directory. For the default configuration directory, the result must be:
 
@@ -37,6 +37,7 @@ The Release also contains the three individual files for manual installation. Gi
 
 Open **Settings → Excalidraw Pi Assistant**:
 
+- **Language / 语言**: follow Obsidian, or choose English / 简体中文. Interface changes apply immediately without interrupting Pi.
 - **Pi**: enable the local agent.
 - **Pi 可执行文件**: set the executable path if `pi` cannot be found. On macOS/Linux, `command -v pi` shows its path. Enter only the executable path, without additional arguments.
 - **System prompt**: optional context appended to Pi's existing system prompt. `{{canvasPath}}` is the canvas path relative to the Vault; `{{vaultPath}}` is the Vault root. Leave it empty to disable it, or choose **恢复默认** to reset it.
@@ -88,7 +89,7 @@ This Beta has been tested on macOS. Windows and Linux are unverified; mobile is 
 
 也可以手动安装 ZIP：
 
-1. 下载 Release 中的 **[excalidraw-pi-assistant-0.5.4-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.4/excalidraw-pi-assistant-0.5.4-beta.zip)**，不要下载 GitHub 自动生成的 Source code 压缩包。
+1. 下载 Release 中的 **[excalidraw-pi-assistant-0.6.0-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.6.0/excalidraw-pi-assistant-0.6.0-beta.zip)**，不要下载 GitHub 自动生成的 Source code 压缩包。
 2. 解压后，把 `excalidraw-pi-assistant` 文件夹复制到 `<Vault>/.obsidian/plugins/`。文件夹内应直接包含 `main.js`、`manifest.json`、`styles.css`，不要多套一层目录。使用自定义配置目录时，相应替换 `.obsidian`。
 3. 重启 Obsidian，在“设置 → 社区插件 → 已安装插件”中启用 **Excalidraw Pi Assistant**。
 4. 打开 Excalidraw 画布，聊天窗口会显示在画布内。
@@ -98,7 +99,8 @@ This Beta has been tested on macOS. Windows and Linux are unverified; mobile is 
 
 - 先复制一张画布，再尝试发送：“在当前 Excalidraw 画布画一个三步流程图：输入 → 处理 → 输出。”
 - 查看“工作过程”里的实际工具调用，并等待画布更新或导入回执。若 Pi 生成了独立绘图文件却未导入，请让它在回复中给出文件路径。
-- 顶部 **+** 创建新会话，历史按钮查看和切换当前画布之前的会话。拖动标题栏移动窗口，拖动右下角调整大小。
+- 顶部 **+** 创建新会话，历史按钮查看和切换当前画布之前的会话。拖动标题栏移动窗口，拖动任意边或角调整大小。
+- 语言支持跟随 Obsidian、English 和简体中文，切换立即生效，不中断 Pi，会话原文保持不变。
 - 背景透明度、Pi 路径和 System prompt 都在设置里。修改路径或提示词后，待当前任务完成再重新连接。提示词支持 `{{canvasPath}}` 和 `{{vaultPath}}`，留空禁用，或点击“恢复默认”。
 - 更新时先停用插件，只替换三个运行文件，保留 `data.json` 和会话文件，再重启并启用。
 
