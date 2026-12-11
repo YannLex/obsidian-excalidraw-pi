@@ -59,7 +59,7 @@ test('rejects a concurrent prompt, handles non-starting commands and sends abort
 });
 test('starts the local Pi without prompts, skill selection or capability overrides',()=>{
  let launch;const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.kill=()=>{};
- const client=new PiClient({command:'/bin/pi',cwd:'/vault',sessionFile:'/session.jsonl',systemPrompt:'draw',spawn:(...args)=>{launch=args;return child}});client.start();client.start();
+ const client=new PiClient({command:'/bin/pi',cwd:'/vault',sessionFile:'/session.jsonl',spawn:(...args)=>{launch=args;return child}});client.start();client.start();
  assert.deepEqual(launch[1],['--mode','rpc','--session','/session.jsonl']);client.dispose();
 });
 test('fresh Pi uses its native defaults including native session storage',()=>{
@@ -72,4 +72,17 @@ test('sends the user message verbatim to native Pi',async()=>{
 test('process exit and prompt command errors reject the active turn',async()=>{
  let s=setup();let p=s.client.prompt('draw');s.child.emit('exit',1,null);await assert.rejects(p,/关闭/);s.client.dispose();
  s=setup();p=s.client.prompt('draw');s.emit({type:'response',id:s.writes[0].id,success:false,error:'prompt rejected'});await assert.rejects(p,/prompt rejected/);s.client.dispose();
+});
+
+test('forwards native work events only during the active turn', async()=>{
+ const s=setup(), events=[];const p=s.client.prompt('work',undefined,event=>events.push(event));
+ s.emit({type:'response',id:s.writes[0].id,success:true});
+ for(const type of ['message_start','message_update','tool_execution_start','tool_execution_update','tool_execution_end','auto_retry_start'])s.emit({type});
+ s.emit({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}]}});s.emit({type:'agent_settled'});
+ assert.equal(await p,'done');assert.ok(events.some(e=>e.type==='tool_execution_end'));assert.ok(events.some(e=>e.type==='message_update'));s.client.dispose();
+});
+test('appends explicitly supplied canvas system prompt to local Pi',()=>{
+ let args;const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.kill=()=>{};
+ const client=new PiClient({command:'pi',cwd:'/vault',systemPrompt:'Current Excalidraw canvas',spawn:(command,a)=>{args=a;return child}});client.start();
+ assert.deepEqual(args,['--mode','rpc','--append-system-prompt','Current Excalidraw canvas']);client.dispose();
 });
