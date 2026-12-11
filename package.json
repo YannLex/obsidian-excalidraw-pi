@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test --experimental-test-coverage test/*.test.mjs"
+    "test": "node --test --experimental-test-coverage --test-coverage-include='src/**' test/*.test.mjs",
+    "install:obsidian": "node install.mjs",
+    "verify:installed": "node verify.mjs"
   },
   "devDependencies": { "esbuild": "^0.25.0" }
 }

@@ -34,3 +34,17 @@ test('applies captured element edits and propagates save failures',async()=>{
  await applyPlan({app:s.app,view:s.view,snapshot,plan:edits,createEA:()=>s.ea});assert.equal(s.scene[0].backgroundColor,'#fff');assert.equal(s.scene[0].x,42);
  const newer=captureCanvas(s.view);s.view.save=async()=>{throw Error('disk full')};await assert.rejects(applyPlan({app:s.app,view:s.view,snapshot:newer,plan,createEA:()=>s.ea}),/disk full/);
 });
+test('moves and renames the bound text together with its shape',async()=>{
+ const s=setup();s.existing[0].boundElements=[{id:'label',type:'text'}];s.scene.push({id:'label',type:'text',containerId:'old',x:120,y:120,width:100,height:24,version:1,text:'原文字'});
+ const snapshot=captureCanvas(s.view),edits={...plan,nodes:[],edges:[],updates:[{id:'old',label:'新文字',x:200,y:200,stroke:'#123'}]};
+ await applyPlan({app:s.app,view:s.view,snapshot,plan:edits,createEA:()=>s.ea});const text=s.scene.find(e=>e.id==='label');assert.equal(text.text,'新文字');assert.equal(text.x,220);assert.equal(text.y,220);
+});
+test('rejects a label edit for an element without text and a connection that cannot bind',async()=>{
+ const s=setup(),snapshot=captureCanvas(s.view);await assert.rejects(applyPlan({app:s.app,view:s.view,snapshot,plan:{...plan,nodes:[],edges:[],updates:[{id:'old',label:'text'}]},createEA:()=>s.ea}),/没有/);assert.equal(s.commits,0);
+ s.ea.connectObjects=()=>undefined;await assert.rejects(applyPlan({app:s.app,view:s.view,snapshot,plan,createEA:()=>s.ea}),/连接/);
+});
+test('does not overwrite bound text changed while the model was working',async()=>{
+ const s=setup();s.existing[0].boundElements=[{id:'label',type:'text'}];s.scene.push({id:'label',type:'text',x:120,y:120,width:100,height:24,version:1,text:'before'});
+ const snapshot=captureCanvas(s.view);s.scene.find(e=>e.id==='label').version=2;
+ await assert.rejects(applyPlan({app:s.app,view:s.view,snapshot,plan:{...plan,nodes:[],edges:[],updates:[{id:'old',label:'replacement'}]},createEA:()=>s.ea}),/已被修改/);assert.equal(s.commits,0);
+});

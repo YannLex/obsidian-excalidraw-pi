@@ -49,3 +49,20 @@ test('cancellation and disposal reject pending work',async()=>{
   const s=setup();const p=s.client.prompt('draw');const rejection=assert.rejects(p,/关闭/);s.client.dispose();await rejection;
   assert.throws(()=>s.client.request('get_state'),/关闭/);
 });
+test('rejects malformed protocol and handles empty and unrelated records',async()=>{
+ const s=setup();const p=s.client.request('get_state');s.child.stdout.write('\n');s.emit({type:'response',id:'other',success:true});s.child.stdout.write('not json\n');await assert.rejects(p,/JSONL/);s.client.dispose();
+});
+test('rejects a concurrent prompt, handles non-starting commands and sends abort',async()=>{
+ const s=setup();const p=s.client.prompt('draw');await assert.rejects(s.client.prompt('overlap'),/上一条/);
+ s.emit({type:'response',id:s.writes[0].id,success:true,data:{disposition:'handled'}});await assert.rejects(p,/未启动/);
+ const abort=s.client.abort();s.emit({type:'response',id:s.writes.at(-1).id,success:true});await abort;s.client.dispose();await s.client.abort();
+});
+test('launches with drawing-only isolation and native session restoration',()=>{
+ let launch;const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.kill=()=>{};
+ const client=new PiClient({command:'/bin/pi',cwd:'/vault',sessionFile:'/session.jsonl',systemPrompt:'draw',spawn:(...args)=>{launch=args;return child}});client.start();client.start();
+ for(const flag of ['--no-tools','--no-mcp','--no-extensions','--no-context-files'])assert.ok(launch[1].includes(flag));assert.ok(launch[1].includes('/session.jsonl'));assert.ok(launch[1].includes('draw'));client.dispose();
+});
+test('process exit and prompt command errors reject the active turn',async()=>{
+ let s=setup();let p=s.client.prompt('draw');s.child.emit('exit',1,null);await assert.rejects(p,/关闭/);s.client.dispose();
+ s=setup();p=s.client.prompt('draw');s.emit({type:'response',id:s.writes[0].id,success:false,error:'prompt rejected'});await assert.rejects(p,/prompt rejected/);s.client.dispose();
+});

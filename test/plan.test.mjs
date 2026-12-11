@@ -35,3 +35,9 @@ test('context usage uses current context, never cumulative totals', () => {
   assert.deepEqual(contextUsage({contextUsage:{tokens:null,contextWindow:200000,percent:null}}),{tokens:null,window:200000,percent:null});
   assert.equal(contextUsage({contextUsage:{tokens:1,contextWindow:0}}),null);
 });
+test('validates node labels, update coordinates and JSON structure',()=>{
+ assert.throws(()=>parsePlan('null'),/JSON/);assert.throws(()=>parsePlan('{}'),/类型/);assert.throws(()=>parsePlan('{"kind":"drawing","nodes":{}}'),/数组/);
+ let p=drawing();p.nodes[0].label='';assert.throws(()=>parsePlan(JSON.stringify(p)),/文字/);
+ p={kind:'drawing',updates:[{id:'a',label:'x',x:2,y:3,fill:'#fff',stroke:'#333'}]};assert.equal(parsePlan(JSON.stringify(p),[{id:'a'}]).updates[0].y,3);
+ assert.equal(contextUsage({contextUsage:{tokens:500000,contextWindow:200000}}).percent,100);
+});
