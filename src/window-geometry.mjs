@@ -7,3 +7,5 @@ export function fitWindow(window, host) {
   const y = Math.max(12, Math.min(host.height - height - 12, number(window.y, 12)));
   return { x, y, width, height };
 }
+
+export const resizeWindow = start => start;
