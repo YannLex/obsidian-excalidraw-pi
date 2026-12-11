@@ -21,7 +21,7 @@
 .edpi-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .edpi-status { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--font-ui-smaller); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .edpi-root button.edpi-send { background: var(--interactive-accent); color: var(--text-on-accent); padding: 5px 12px; }
-.edpi-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.edpi-meta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto; align-items: center; gap: 6px; flex-shrink: 0; }
 .edpi-root select { max-width: 158px; min-width: 0; font-size: var(--font-ui-smaller); border: 0; background-color: transparent; box-shadow: none; padding-left: 0; }
 .edpi-root select.edpi-thinking { max-width: 113px; }
 .edpi-root button.edpi-usage { margin-left: auto; display: flex; align-items: center; gap: 6px; background: transparent; padding: 0; box-shadow: none; border: 0; height: auto; }

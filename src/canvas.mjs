@@ -23,7 +23,11 @@ export async function applyPlan({ app, view, snapshot, plan, createEA }) {
     if (!old || !current || current.version !== old.version || current.versionNonce !== old.versionNonce) throw Error('目标元素已被修改，请重新发送以读取最新画布');
     copies.push(current);
     for (const b of current.boundElements ?? []) {
-      if (b.type === 'text') { const text = live.find(e => e.id === b.id); if (text) copies.push(text); }
+      if (b.type === 'text') {
+        const text = live.find(e => e.id === b.id), oldText = captured.get(b.id);
+        if (!text || !oldText || text.version !== oldText.version || text.versionNonce !== oldText.versionNonce) throw Error('目标文字已被修改，请重新发送以读取最新画布');
+        copies.push(text);
+      }
     }
   }
   const ea = createEA(view);

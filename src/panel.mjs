@@ -155,6 +155,7 @@ export class ChatPanel {
     const [state, supported] = await Promise.all([client.request('get_state'), client.request('get_available_thinking_levels')]);
     if (this.destroyed || this.client !== client) return;
     if (state.model) this.model.value = state.model.provider + '/' + state.model.id;
+    this.model.title = this.model.value;
     this.thinking.replaceChildren();
     for (const level of supported.levels ?? ['off']) this.option(this.thinking, level, 'Thinking · ' + level);
     this.thinking.value = state.thinkingLevel ?? 'off';
@@ -244,6 +245,7 @@ export class ChatPanel {
         this.status.textContent = '正在写入并保存画布…';
         const result = await applyPlan({ app: this.plugin.app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
         this.lastResult = result;
+        this.session.lastResult = result;
         answer.text = plan.message;
         answer.receipt = `✓ 已写入并保存 · ${result.nodes} 个节点 · ${result.edges} 条连接${result.updates ? ' · ' + result.updates + ' 处修改' : ''}`;
         rendered.text.textContent = answer.text;

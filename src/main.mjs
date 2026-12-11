@@ -76,14 +76,14 @@ class AssistantSettings extends PluginSettingTab {
     new Setting(containerEl).setName('Pi').setDesc('使用本机 Pi 的模型与登录配置。第一版支持 Pi 1.5+。').addToggle(toggle => toggle.setValue(plugin.settings.piEnabled).onChange(async value => {
       plugin.settings.piEnabled = value;
       await plugin.persist();
-      for (const panel of plugin.panels.values()) panel.reconnect();
+      for (const panel of [...plugin.panels.values()]) panel.reconnect();
     }));
     new Setting(containerEl).setName('Pi 可执行文件').setDesc('填写可执行文件路径或 PATH 中的命令名；不包含命令行参数。修改后点击重新连接。').addText(text => text.setPlaceholder('pi').setValue(plugin.settings.piCommand).onChange(async value => {
       plugin.settings.piCommand = value.trim() || 'pi';
       await plugin.persist();
     }));
     new Setting(containerEl).setName('连接 Pi').setDesc('重新连接并刷新可用模型和 thinking levels。').addButton(button => button.setButtonText('重新连接').onClick(() => {
-      for (const panel of plugin.panels.values()) panel.reconnect();
+      for (const panel of [...plugin.panels.values()]) panel.reconnect();
     }));
   }
 }
