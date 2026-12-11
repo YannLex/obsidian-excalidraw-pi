@@ -2,9 +2,9 @@
 
 A floating local-Pi chat panel inside an Obsidian Excalidraw canvas. Keep the canvas large while asking Pi to create or change editable diagrams.
 
-**Beta 0.5.2 · Desktop only · MIT**
+**Beta 0.5.3 · Desktop only · MIT**
 
-[Download the Beta](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.2) · [Installation / 安装说明](INSTALL.md) · [Report an issue](https://github.com/YannLex/obsidian-excalidraw-pi/issues)
+[Download the Beta](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.3) · [Installation / 安装说明](INSTALL.md) · [Report an issue](https://github.com/YannLex/obsidian-excalidraw-pi/issues)
 
 This Beta is distributed through GitHub Releases. It is not listed in Obsidian's Community Plugins directory yet.
 
@@ -24,13 +24,12 @@ This Beta is distributed through GitHub Releases. It is not listed in Obsidian's
 
 - Obsidian desktop, with the [Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin) installed and enabled.
 - A working local [Pi coding agent](https://github.com/earendil-works/pi/tree/main/packages/coding-agent), with a model already configured. Pi is installed separately and is not included in this plugin.
-- A Pi version supporting the RPC commands and `agent_settled` event used by this integration. The tested distribution is **`@earendil-works/pi-coding-agent` 1.5.2**; other versions and forks are not yet verified.
 
-Tested on macOS with Obsidian **1.14.5**, Excalidraw **2.29.4**, and Pi **1.5.2**. The manifest declares Obsidian 1.8.7 as its minimum; older Obsidian releases have not been verified in this Beta. Windows and Linux have not been tested. Mobile is unsupported. The interface is currently primarily Chinese.
+This Beta has been tested on macOS. Windows and Linux have not been tested. Mobile is unsupported. The interface is currently primarily Chinese.
 
 ## Quick installation
 
-1. Download **`excalidraw-pi-assistant-0.5.2-beta.zip`** from the [Release](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.2). Do not use GitHub's automatically generated “Source code” archive for installation.
+1. Download **`excalidraw-pi-assistant-0.5.3-beta.zip`** from the [Release](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.3). Do not use GitHub's automatically generated “Source code” archive for installation.
 2. Extract it and copy the `excalidraw-pi-assistant` folder into `<Vault>/.obsidian/plugins/`.
 3. Restart Obsidian. In **Settings → Community plugins**, enable **Excalidraw Pi Assistant**.
 4. Open an Excalidraw drawing. If Pi cannot connect, set its executable path in this plugin's settings and choose **重新连接** (Reconnect).
@@ -39,7 +38,7 @@ See [INSTALL.md](INSTALL.md) for Pi setup, updates, troubleshooting, and Chinese
 
 ## How drawing works
 
-The plugin launches your local Pi in RPC mode with the Vault root as its working directory. User messages are forwarded as entered. The default appended system prompt identifies Obsidian Excalidraw and the current canvas path; you can edit or disable it.
+The plugin connects to your local Pi, using the Vault root as its working directory. User messages are forwarded as entered. The default appended system prompt identifies Obsidian Excalidraw and the current canvas path; you can edit or disable it.
 
 The plugin does not choose or install Skills, force a drawing style, or require a special reply schema. Drawing behavior depends on your Pi setup and selected model. When Pi produces a supported `.excalidraw` or `.excalidraw.md` file, the plugin can connect that output to the current canvas. Ask Pi to include the generated file path in its reply if the output is not detected.
 
@@ -49,7 +48,7 @@ The plugin does not choose or install Skills, force a drawing style, or require 
 - Scene imports support rectangles, ellipses, diamonds, text, lines, arrows, freedraw, and frames. Image elements and imports above 800 elements are unsupported; JSON scene files above 2 MB are rejected.
 - Thinking is visible only when supplied by the model/Pi. Context capacity comes from Pi's metadata, not an independent measurement of your provider's limits.
 - A request currently times out after four minutes. Reconnecting or unloading the plugin stops its local Pi process.
-- Test drawing edits on a copy of a canvas first. Beta behavior can vary across Pi and Excalidraw versions.
+- Test drawing edits on a copy of a canvas first.
 
 ## Data and execution
 

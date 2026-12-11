@@ -76,7 +76,7 @@ class AssistantSettings extends PluginSettingTab {
       await plugin.persist();
     }));
     containerEl.createEl('h3', { text: 'AI Agents' });
-    new Setting(containerEl).setName('Pi').setDesc('直接使用本机 Pi 及其自身配置。支持 Pi 1.5+。').addToggle(toggle => toggle.setValue(plugin.settings.piEnabled).onChange(async value => {
+    new Setting(containerEl).setName('Pi').setDesc('直接使用本机 Pi 及其自身配置。').addToggle(toggle => toggle.setValue(plugin.settings.piEnabled).onChange(async value => {
       plugin.settings.piEnabled = value;
       await plugin.persist();
       for (const panel of [...plugin.panels.values()]) panel.reconnect();
