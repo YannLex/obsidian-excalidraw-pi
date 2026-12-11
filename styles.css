@@ -1,0 +1,34 @@
+.edpi-host { position: relative; }
+.edpi-root { --edpi-opacity: 88%; position: absolute; right: 18px; bottom: 62px; z-index: 20; max-width: calc(100% - 36px); font-family: var(--font-interface); font-size: var(--font-ui-small); color: var(--text-normal); }
+.edpi-root [hidden] { display: none !important; }
+.edpi-chat { width: 380px; max-width: 100%; max-height: min(560px, calc(100vh - 180px)); display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--background-modifier-border); border-radius: 14px; background: color-mix(in srgb, var(--background-primary) var(--edpi-opacity), transparent); box-shadow: 0 8px 28px #0002; }
+.edpi-head { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.edpi-head strong { flex: 1; }
+.edpi-accent { color: var(--interactive-accent); }
+.edpi-agent, .edpi-target, .edpi-muted { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.edpi-root button.edpi-icon { padding: 4px; display: inline-flex; align-items: center; justify-content: center; box-shadow: none; background: transparent; border: 0; }
+.edpi-icon svg { width: 16px; height: 16px; }
+.edpi-target { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex-shrink: 0; }
+.edpi-messages { min-height: 120px; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 4px 2px; }
+.edpi-welcome { color: var(--text-muted); margin: 8px 0; }
+.edpi-message { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.edpi-user { align-self: flex-end; max-width: 92%; border-radius: 10px 10px 2px 10px; padding: 8px 10px; background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary)); }
+.edpi-assistant { align-self: stretch; }
+.edpi-receipt { color: var(--text-accent); font-size: var(--font-ui-smaller); margin-top: 6px; }
+.edpi-error { color: var(--text-error); }
+.edpi-composer { border: 1px solid var(--background-modifier-border); border-radius: 9px; background: color-mix(in srgb, var(--background-primary) 65%, transparent); padding: 9px; flex-shrink: 0; }
+.edpi-root textarea { font: inherit; display: block; width: 100%; min-height: 62px; max-height: 140px; resize: vertical; border: 0; background: transparent; padding: 2px; box-shadow: none; }
+.edpi-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.edpi-status { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--font-ui-smaller); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.edpi-root button.edpi-send { background: var(--interactive-accent); color: var(--text-on-accent); padding: 5px 12px; }
+.edpi-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.edpi-root select { max-width: 158px; min-width: 0; font-size: var(--font-ui-smaller); border: 0; background-color: transparent; box-shadow: none; padding-left: 0; }
+.edpi-root select.edpi-thinking { max-width: 113px; }
+.edpi-root button.edpi-usage { margin-left: auto; display: flex; align-items: center; gap: 6px; background: transparent; padding: 0; box-shadow: none; border: 0; height: auto; }
+.edpi-ring { --edpi-context-used: 0%; width: 34px; height: 34px; border-radius: 50%; background: conic-gradient(var(--interactive-accent) var(--edpi-context-used), color-mix(in srgb, var(--interactive-accent) 15%, transparent) 0); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.edpi-ring > span { display: flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: 50%; background: var(--background-primary); font-size: 10px; font-variant-numeric: tabular-nums; }
+.edpi-usage-label { font-size: 11px; line-height: 1.4; text-align: left; }
+.edpi-usage-label > span { display: block; }
+.edpi-context-detail { font-size: var(--font-ui-smaller); color: var(--text-muted); border-top: 1px solid var(--background-modifier-border); padding-top: 8px; }
+.edpi-root button.edpi-restore { display: flex; align-items: center; gap: 8px; border: 1px solid var(--background-modifier-border); border-radius: 24px; padding: 9px 14px; background: color-mix(in srgb, var(--background-primary) var(--edpi-opacity), transparent); }
+@media (max-width: 600px) { .edpi-root { right: 12px; max-width: calc(100% - 24px); } .edpi-root button.edpi-usage { margin-left: 0; } }

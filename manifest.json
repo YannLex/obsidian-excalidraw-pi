@@ -1,0 +1,9 @@
+{
+  "id": "excalidraw-pi-assistant",
+  "name": "Excalidraw Pi Assistant",
+  "version": "0.1.0",
+  "minAppVersion": "1.8.7",
+  "description": "Draw editable Excalidraw diagrams through a floating Pi chat inside the current canvas.",
+  "author": "XYVault",
+  "isDesktopOnly": true
+}
