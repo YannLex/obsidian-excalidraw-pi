@@ -2,12 +2,13 @@ import { Plugin, PluginSettingTab, Setting, Notice } from 'obsidian';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_SYSTEM_PROMPT } from './system-prompt.mjs';
 import { ChatPanel } from './panel.mjs';
 
 export default class ExcalidrawPiAssistant extends Plugin {
   async onload() {
     const preferred = join(homedir(), 'bin', 'pi');
-    this.data = { settings: { transparency: 12, piEnabled: true, piCommand: existsSync(preferred) ? preferred : 'pi', model: '', thinking: '' }, sessions: {} };
+    this.data = { settings: { transparency: 12, piEnabled: true, piCommand: existsSync(preferred) ? preferred : 'pi', model: '', thinking: '', systemPrompt: DEFAULT_SYSTEM_PROMPT }, sessions: {} };
     const saved = await this.loadData();
     this.data.settings = { ...this.data.settings, ...saved?.settings };
     this.data.sessions = saved?.sessions ?? {};
@@ -81,6 +82,15 @@ class AssistantSettings extends PluginSettingTab {
     new Setting(containerEl).setName('Pi 可执行文件').setDesc('填写可执行文件路径或 PATH 中的命令名；不包含命令行参数。修改后点击重新连接。').addText(text => text.setPlaceholder('pi').setValue(plugin.settings.piCommand).onChange(async value => {
       plugin.settings.piCommand = value.trim() || 'pi';
       await plugin.persist();
+    }));
+    new Setting(containerEl).setName('System prompt').setDesc('追加到本地 Pi 的系统提示词。支持 {{canvasPath}} 和 {{vaultPath}}；留空禁用。修改后点击重新连接，勿在任务执行中重连。').addTextArea(text => text.setValue(plugin.settings.systemPrompt).onChange(async value => {
+      plugin.settings.systemPrompt = value;
+      await plugin.persist();
+    }));
+    new Setting(containerEl).setName('默认提示词').addButton(button => button.setButtonText('恢复默认').onClick(async () => {
+      plugin.settings.systemPrompt = DEFAULT_SYSTEM_PROMPT;
+      await plugin.persist();
+      this.display();
     }));
     new Setting(containerEl).setName('连接 Pi').setDesc('重新连接并刷新可用模型和 thinking levels。').addButton(button => button.setButtonText('重新连接').onClick(() => {
       for (const panel of [...plugin.panels.values()]) panel.reconnect();

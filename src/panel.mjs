@@ -3,6 +3,8 @@ import { clipboard } from 'electron';
 import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { canvasSystemPrompt } from './system-prompt.mjs';
+import { updateProgress, finishProgress } from './progress.mjs';
 import { PiClient } from './pi-client.mjs';
 import { parsePlan, contextUsage } from './plan.mjs';
 import { captureCanvas, applyPlan } from './canvas.mjs';
@@ -299,7 +301,7 @@ export class ChatPanel {
     const task = (async () => {
       const base = this.plugin.app.vault.adapter.getBasePath();
       const sessionFile = this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined;
-      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, sessionFile, onTool: () => { if (!this.destroyed) this.status.textContent = 'Pi 正在执行工具…'; } });
+      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, sessionFile, systemPrompt: canvasSystemPrompt(this.plugin.settings.systemPrompt, this.path, base), onTool: tool => { if (!this.destroyed) this.status.textContent = 'Pi 正在执行 ' + tool.name + '…'; } });
       this.client = client;
       client.start();
       const [state, catalog] = await Promise.all([client.request('get_state'), client.request('get_available_models')]);
@@ -395,7 +397,30 @@ export class ChatPanel {
     copy.addEventListener('blur', resetCopy);
     if (message.receipt) this.el('div', 'edpi-receipt', row, message.receipt);
     this.history.scrollTop = this.history.scrollHeight;
-    return { row, text };
+    let progress, summary;
+    const nodes = new Map();
+    const renderProgress = (running = false) => {
+      if (!message.progress?.length) return;
+      if (!progress) {
+        progress = this.el('details', 'edpi-progress', row);
+        summary = this.el('summary', '', progress);
+        progress.open = running;
+      }
+      summary.textContent = `工作过程 · ${message.progress.length} 项${running ? ' · 执行中' : ''}`;
+      for (const step of message.progress) {
+        let node = nodes.get(step);
+        if (!node) {
+          const detail = this.el('details', 'edpi-step', progress);
+          node = { title: this.el('summary', '', detail), body: this.el('pre', '', detail) };
+          nodes.set(step, node);
+        }
+        const state = { running: '进行中', done: '完成', error: '失败', interrupted: '已中断' }[step.state];
+        node.title.textContent = `${step.title} · ${state}`;
+        node.body.textContent = [step.args, step.text].filter(Boolean).join('\n\n');
+      }
+    };
+    renderProgress();
+    return { row, text, renderProgress };
   }
   async send() {
     const message = this.input.value;
@@ -412,12 +437,16 @@ export class ChatPanel {
       this.history.querySelector('.edpi-welcome')?.remove();
       this.messages.push({ role: 'user', text: message });
       this.renderMessage(this.messages.at(-1));
-      answer = { role: 'assistant', text: '' };
+      answer = { role: 'assistant', text: '', progress: [] };
       rendered = this.renderMessage(answer);
       this.status.textContent = 'Pi 正在思考…';
       let streamed = '';
       const raw = await this.client.prompt(message, delta => {
         if (!this.destroyed) { streamed += delta; rendered.text.textContent = streamed; this.history.scrollTop = this.history.scrollHeight; }
+      }, event => {
+        if (this.destroyed) return;
+        updateProgress(answer.progress, event);
+        rendered.renderProgress?.(true);
       });
       if (this.destroyed || this.cancelled) throw Error('已取消');
       answer.text = raw;
@@ -436,11 +465,13 @@ export class ChatPanel {
     } catch (error) {
       if (this.destroyed) return;
       const text = this.cancelled ? '已取消。' : 'Pi 请求失败：' + error.message;
+      if (answer?.progress) finishProgress(answer.progress, true);
       this.status.textContent = this.cancelled ? '已停止' : '请求失败';
       if (rendered) { answer.text = text; rendered.text.textContent = text; rendered.row.classList.add('edpi-error'); }
       else { answer = { role: 'assistant', text }; this.renderMessage(answer); }
     } finally {
       if (!this.destroyed) {
+        if (answer?.progress) { finishProgress(answer.progress); rendered?.renderProgress?.(); }
         if (answer) this.messages.push(answer);
         this.session.messages = this.messages = this.messages.slice(-60);
         await this.plugin.persist();

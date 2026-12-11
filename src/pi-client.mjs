@@ -15,6 +15,7 @@ export class PiClient {
     if (this.child) return;
     const o = this.options;
     const args = ['--mode', 'rpc'];
+    if (o.systemPrompt?.trim()) args.push('--append-system-prompt', o.systemPrompt);
     if (o.sessionFile) args.push('--session', o.sessionFile);
     const paths = [dirname(o.command), join(homedir(), 'bin'), join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''];
     this.child = (o.spawn ?? nodeSpawn)(o.command, args, { cwd: o.cwd, env: { ...process.env, PATH: paths.join(delimiter) }, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
@@ -58,6 +59,7 @@ export class PiClient {
       }
       const turn = this.turn;
       if (!turn) continue;
+      if (event.type !== 'response') turn.onProgress?.(event);
       if (event.type === 'tool_execution_start') {
         const tool = { name: event.toolName, ...(typeof event.args?.path === 'string' ? { path: event.args.path } : {}) };
         this.toolEvents.push(tool);
@@ -75,13 +77,13 @@ export class PiClient {
       }
     }
   }
-  prompt(message, onDelta) {
+  prompt(message, onDelta, onProgress) {
     if (this.turn) return Promise.reject(Error('Pi 正在处理上一条消息'));
     this.toolEvents = [];
     let resolve, reject;
     const result = new Promise((yes, no) => { resolve = yes; reject = no; });
     const timer = setTimeout(() => { this.finishTurn(Error('Pi 绘图请求超时')); this.dispose(); }, this.options.turnTimeout ?? 240000);
-    this.turn = { resolve, reject, onDelta, timer, text: '' };
+    this.turn = { resolve, reject, onDelta, onProgress, timer, text: '' };
     try {
       this.request('prompt', { message }).then(data => {
         if (data?.disposition === 'handled') this.finishTurn(Error('Pi 未启动绘图，请重试'));

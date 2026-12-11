@@ -31,6 +31,7 @@ class Setting {
   }
   addToggle(cb) { return this.add('toggle', cb); }
   addSlider(cb) { return this.add('slider', cb); }
+  addTextArea(cb) { return this.add('textarea', cb); }
   addText(cb) { return this.add('text', cb); }
   addButton(cb) { return this.add('button', cb); }
 }
@@ -145,4 +146,9 @@ test('history restoration preserves remembered defaults and does not reapply the
  const {panel,calls}=sessionPanel();const preferences={model:'p/latest',thinking:'high'};panel.plugin.settings.newSessionDefaults=preferences;
  panel.session.previousSessions=[{messages:[{role:'user',text:'old'}],sessionFile:'old-native.jsonl',model:'p/old',thinking:'off'}];
  await panel.switchSession(0);assert.deepEqual(calls,['switch_session']);assert.equal(panel.plugin.settings.newSessionDefaults,preferences);
+});
+test('custom canvas prompt persists without reconnecting an active panel',async()=>{
+ const s=await setup();assert.match(s.plugin.settings.systemPrompt,/Excalidraw/);
+ await s.row('System prompt').control.change('My {{canvasPath}}');assert.equal(s.plugin.saved.settings.systemPrompt,'My {{canvasPath}}');assert.equal(s.count(),0);
+ await s.row('默认提示词').control.click();assert.match(s.plugin.saved.settings.systemPrompt,/Obsidian/);assert.equal(s.count(),0);
 });
