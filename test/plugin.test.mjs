@@ -60,7 +60,8 @@ test('transparency updates open panels and survives saved-data roundtrip', async
 
 function sessionPanel(result = {}) {
   const module = { exports: {} };
-  runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {} } : require(s), process, console, setTimeout, clearTimeout });
+  const clipboardWrites=[];
+  runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {} } : s === 'electron' ? {clipboard:{writeText(text){clipboardWrites.push(text)}}} : require(s), process, console, setTimeout, clearTimeout });
   const panel = Object.create(module.exports.ChatPanel.prototype);
   const old = { messages: [{ role: 'user', text: 'old conversation' }], sessionFile: 'old.jsonl', window: {x:20,y:30,width:380,height:440}, lastResult: {ids:['old-drawing']} };
   const calls = [];
@@ -72,7 +73,7 @@ function sessionPanel(result = {}) {
     setBusy() {}, updateUsage() {}, el() {}, renderConversation() {}, renderSessionList() {},
     async refreshConfiguration() { this.session.sessionFile='new.jsonl'; }, async refreshUsage() {},
   });
-  return {panel,old,calls};
+  return {panel,old,calls,clipboardWrites};
 }
 test('new session resets Pi and chat while preserving window geometry and prior history', async () => {
   const {panel,old,calls}=sessionPanel();await panel.newSession();
@@ -106,4 +107,17 @@ test('chat forwards ordinary user text once without selecting skills or asking f
  panel.connect=async()=>{};panel.client.prompt=async message=>{sent.push(message);return '收到'};panel.client.toolEvents=[];
  panel.importOutput=async()=>null;panel.plugin.persist=async()=>{};
  await panel.send();assert.deepEqual(sent,['  只回复收到\n']);assert.equal(panel.messages.at(-1).text,'收到');
+});
+test('each message exposes a copy button that copies the live message body without its receipt',()=>{
+ const {panel,clipboardWrites}=sessionPanel();
+ panel.el=(tag,className='',parent,text)=>{
+  const el={tag,className,textContent:text??'',children:[],events:{},attributes:{},addEventListener(name,fn){this.events[name]=fn},setAttribute(name,value){this.attributes[name]=value}};
+  parent?.children?.push(el);return el;
+ };
+ const rendered=panel.renderMessage({role:'assistant',text:'原始回复\n第二行',receipt:'✓ 已导入'});
+ const copy=rendered.row.children.find(el=>el.className.includes('edpi-copy'));
+ assert.ok(copy,'message must have its own copy control');
+ rendered.text.textContent='流式更新后的回复\n第二行';copy.events.click();
+ assert.deepEqual(clipboardWrites,['流式更新后的回复\n第二行']);assert.equal(copy.attributes['aria-label'],'已复制');
+ copy.events.pointerleave();assert.equal(copy.attributes['aria-label'],'复制消息');
 });
