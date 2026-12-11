@@ -5,6 +5,7 @@ import { PiClient } from './pi-client.mjs';
 import { parsePlan, contextUsage, SYSTEM_PROMPT } from './plan.mjs';
 import { captureCanvas, applyPlan } from './canvas.mjs';
 import { fitWindow } from './window-geometry.mjs';
+import { loadScene } from './scene.mjs';
 
 export class ChatPanel {
   constructor(plugin, view) {
@@ -31,6 +32,8 @@ export class ChatPanel {
     this.el('strong', '', head, '绘图助手');
     this.el('span', 'edpi-agent', head, 'Pi');
     this.newSessionButton = this.iconButton(head, 'plus', '新会话', () => this.newSession());
+    this.historyButton = this.iconButton(head, 'history', '历史会话', () => this.toggleSessionList());
+    this.historyButton.setAttribute('aria-expanded', 'false');
     this.iconButton(head, 'settings-2', '打开插件设置', () => plugin.openSettings());
     this.iconButton(head, 'minus', '收起聊天', () => this.setCollapsed(true));
     head.title = '拖动标题栏移动窗口';
@@ -38,15 +41,18 @@ export class ChatPanel {
       if (!event.target.closest('button, input, select, textarea')) this.startGesture(event, 'move');
     });
     this.el('div', 'edpi-target', this.chat, '当前画布 · ' + view.file.basename);
+    this.sessionList = this.el('div', 'edpi-session-list', this.chat);
+    this.sessionList.setAttribute('aria-label', '当前画布的历史会话');
+    this.sessionList.hidden = true;
     this.history = this.el('div', 'edpi-messages', this.chat);
     this.history.setAttribute('aria-label', '聊天记录');
     this.history.setAttribute('role', 'log');
-    for (const message of this.messages) this.renderMessage(message);
-    if (!this.messages.length) this.el('p', 'edpi-welcome', this.history, '描述要画的内容，Pi 会在当前画布添加可编辑图形。也可以选中图形后提出修改要求。');
+    this.renderConversation();
     const composer = this.el('div', 'edpi-composer', this.chat);
     this.input = this.el('textarea', '', composer);
     this.input.placeholder = '描述要画或调整的内容…';
     this.input.setAttribute('aria-label', '绘图聊天输入');
+    this.input.value = this.session.draft ?? '';
     this.input.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); this.send(); }
     });
@@ -180,6 +186,69 @@ export class ChatPanel {
     this.model.disabled = value || this.configuring || !this.client || this.client.closed;
     this.thinking.disabled = this.model.disabled || this.thinking.options.length <= 1;
     this.newSessionButton.disabled = value || this.configuring || !this.client || this.client.closed || !this.plugin.settings.piEnabled;
+    this.historyButton.disabled = value || this.configuring || !this.client || this.client.closed;
+  }
+  sessionRecord() {
+    return { messages: this.messages, sessionFile: this.session.sessionFile, lastResult: this.session.lastResult, draft: this.input.value, model: this.session.model, thinking: this.session.thinking };
+  }
+  renderConversation() {
+    if (this.sessionList) this.sessionList.hidden = true;
+    this.historyButton?.setAttribute('aria-expanded', 'false');
+    this.history.hidden = false;
+    this.history.replaceChildren();
+    for (const message of this.messages) this.renderMessage(message);
+    if (!this.messages.length) this.el('p', 'edpi-welcome', this.history, '描述要画的内容，Pi 会使用本地 excalidraw-diagram Skill 在当前画布绘图。');
+  }
+  toggleSessionList() {
+    if (!this.sessionList.hidden) { this.renderConversation(); return; }
+    this.renderSessionList();
+    this.history.hidden = true;
+    this.sessionList.hidden = false;
+    this.historyButton.setAttribute('aria-expanded', 'true');
+  }
+  renderSessionList() {
+    this.sessionList.replaceChildren();
+    this.el('strong', 'edpi-session-heading', this.sessionList, '历史会话');
+    const row = (record, index, current = false) => {
+      const title = record.messages?.find(m => m.role === 'user')?.text.replace(/\s+/g, ' ').slice(0, 90) || '新会话';
+      const button = this.button(this.sessionList, '', () => current ? this.renderConversation() : this.switchSession(index), 'edpi-session-row');
+      this.el('span', 'edpi-session-title', button, title);
+      this.el('span', 'edpi-muted', button, `${current ? '当前 · ' : ''}${record.messages?.length ?? 0} 条消息`);
+      button.title = title;
+      if (current) button.setAttribute('aria-current', 'true');
+    };
+    row(this.session, -1, true);
+    const archives = this.session.previousSessions ?? [];
+    for (let i = archives.length - 1; i >= 0; i--) row(archives[i], i);
+    if (!archives.length) this.el('p', 'edpi-muted', this.sessionList, '暂无历史会话。点击「＋」开始新的会话。');
+  }
+  async switchSession(index) {
+    if (this.busy || this.configuring || this.destroyed || !this.client || this.client.closed) return;
+    const archives = this.session.previousSessions ?? [], target = archives[index];
+    if (!target) return;
+    this.configuring = true;
+    this.setBusy(false);
+    this.status.textContent = '正在恢复历史会话…';
+    try {
+      const result = !target.messages?.length && !existsSync(target.sessionFile ?? '') ? await this.client.request('new_session') : await this.client.request('switch_session', { sessionPath: target.sessionFile });
+      if (result?.cancelled) throw Error('Pi 取消了会话切换');
+      if (this.destroyed) return;
+      this.session = { ...target, window: this.session.window, previousSessions: [...archives.filter((_, i) => i !== index), this.sessionRecord()] };
+      this.plugin.data.sessions[this.path] = this.session;
+      this.messages = this.session.messages ?? [];
+      this.lastResult = this.session.lastResult;
+      this.input.value = this.session.draft ?? '';
+      this.renderConversation();
+      await this.refreshConfiguration();
+      await this.refreshUsage();
+      await this.plugin.persist();
+      this.status.textContent = '历史会话已恢复';
+    } catch (error) {
+      if (!this.destroyed) this.status.textContent = '会话切换失败：' + error.message;
+    } finally {
+      this.configuring = false;
+      if (!this.destroyed) this.setBusy(false);
+    }
   }
   async newSession() {
     if (this.busy || this.configuring || this.destroyed || !this.client || this.client.closed || !this.plugin.settings.piEnabled) return;
@@ -191,12 +260,11 @@ export class ChatPanel {
       if (result?.cancelled) throw Error('Pi 取消了新会话操作');
       if (this.destroyed) return;
       const previous = this.session;
-      this.session = { messages: [], window: previous.window, previousSessions: [...(previous.previousSessions ?? []), { messages: previous.messages, sessionFile: previous.sessionFile, lastResult: previous.lastResult }] };
+      this.session = { messages: [], window: previous.window, previousSessions: [...(previous.previousSessions ?? []), this.sessionRecord()] };
       this.plugin.data.sessions[this.path] = this.session;
       this.messages = this.session.messages;
       this.lastResult = undefined;
-      this.history.replaceChildren();
-      this.el('p', 'edpi-welcome', this.history, '新会话已开启。描述要画或调整的内容，当前画布内容会保留。');
+      this.renderConversation();
       this.input.value = '';
       this.updateUsage(null);
       await this.refreshConfiguration();
@@ -219,28 +287,31 @@ export class ChatPanel {
     const task = (async () => {
       const base = this.plugin.app.vault.adapter.getBasePath();
       const sessionDir = join(base, this.plugin.manifest.dir, 'sessions');
-      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, systemPrompt: SYSTEM_PROMPT, sessionDir, sessionFile: this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined });
+      this.draftDir = join(base, this.plugin.manifest.dir, 'drafts');
+      await this.plugin.app.vault.adapter.mkdir(this.plugin.manifest.dir + '/drafts');
+      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, systemPrompt: SYSTEM_PROMPT, sessionDir, sessionFile: this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined, onTool: tool => { if (!this.destroyed) this.status.textContent = tool.name === 'read' ? 'Pi 正在读取 Skill / 参考资料…' : 'Pi 正在制作与验证草稿…'; } });
       this.client = client;
       client.start();
-      const [state, catalog] = await Promise.all([client.request('get_state'), client.request('get_available_models')]);
+      const [state, catalog, commands] = await Promise.all([client.request('get_state'), client.request('get_available_models'), client.request('get_commands')]);
       if (this.destroyed || this.client !== client) return;
       this.models = catalog.models ?? [];
+      this.drawingSkill = commands.commands?.find(c => c.name === 'skill:excalidraw-diagram');
       this.model.replaceChildren();
       for (const m of this.models) this.option(this.model, m.provider + '/' + m.id, m.name ?? m.id);
-      const preferred = this.plugin.settings.model;
+      const preferred = this.session.model || (this.session.sessionFile ? '' : this.plugin.settings.model);
       if (preferred && this.models.some(m => m.provider + '/' + m.id === preferred)) {
         const m = this.models.find(m => m.provider + '/' + m.id === preferred);
         await client.request('set_model', { provider: m.provider, modelId: m.id });
       } else if (state.model) this.model.value = state.model.provider + '/' + state.model.id;
       await this.refreshConfiguration(client);
-      const level = this.plugin.settings.thinking;
+      const level = this.session.thinking || (this.session.sessionFile ? '' : this.plugin.settings.thinking);
       if (level && [...this.thinking.options].some(o => o.value === level)) {
         await client.request('set_thinking_level', { level });
         await this.refreshConfiguration(client);
       }
       await this.refreshUsage(client);
       if (this.destroyed || this.client !== client) return;
-      this.status.textContent = 'Pi 已就绪';
+      this.status.textContent = this.drawingSkill ? 'Pi 已就绪 · 本地绘图 Skill' : 'Pi 未发现 excalidraw-diagram Skill';
     })();
     this.connecting = task;
     try { await task; }
@@ -257,6 +328,8 @@ export class ChatPanel {
     this.thinking.value = state.thinkingLevel ?? 'off';
     this.thinking.title = 'Thinking level · ' + this.thinking.value;
     if (state.sessionFile) this.session.sessionFile = state.sessionFile;
+    this.session.model = this.model.value;
+    this.session.thinking = this.thinking.value;
     await this.plugin.persist();
   }
   async configure(kind) {
@@ -314,6 +387,7 @@ export class ChatPanel {
     try {
       await this.connect();
       if (this.destroyed || this.cancelled) throw Error('已取消');
+      if (!this.drawingSkill) throw Error('本机 Pi 未发现 excalidraw-diagram Skill，请先在 Pi 中安装或启用它');
       const snapshot = captureCanvas(this.view);
       const context = snapshot.elements.slice().sort((a, b) => Number(b.selected) - Number(a.selected)).slice(0, 120);
       this.input.value = '';
@@ -323,15 +397,15 @@ export class ChatPanel {
       answer = { role: 'assistant', text: 'Pi 正在生成绘图…' };
       rendered = this.renderMessage(answer);
       this.status.textContent = 'Pi 正在思考…';
-      const prompt = `用户要求：${message}\n目标画布：${snapshot.path}\n当前元素（selected=true 是选中元素；所有新增节点坐标由插件统一放到现有图形下方空白处）：\n${JSON.stringify(context)}`;
+      const prompt = `/skill:excalidraw-diagram 用户要求：${message}\n草稿目录：${this.draftDir}\n交付 plain .excalidraw 草稿，最终返回 kind=scene 与 scenePath，由插件导入实时画布。请实际读取 Skill 的 color-palette.md 与 text-metrics.md 并执行几何验证；如需要渲染，使用 Skill 自带脚本。修改现有元素可以使用 kind=drawing 的 updates。\n目标画布：${snapshot.path}\n当前元素（selected=true 是选中元素；所有新增元素由插件统一放到现有图形下方空白处）：\n${JSON.stringify(context)}`;
       let raw = await this.client.prompt(prompt, () => { if (!this.destroyed) this.status.textContent = 'Pi 正在生成绘图…'; });
       let plan;
-      try { plan = parsePlan(raw, context); }
+      try { plan = await loadScene(parsePlan(raw, context), this.draftDir); }
       catch (error) {
         if (this.cancelled || this.destroyed) throw Error('已取消');
         this.status.textContent = '正在纠正绘图格式…';
-        raw = await this.client.prompt(`绘图格式校验失败：${error.message}。请重新输出符合系统定义的纯 JSON，必须包含实际绘图操作。原请求：${prompt}`);
-        plan = parsePlan(raw, context);
+        raw = await this.client.prompt(`/skill:excalidraw-diagram 绘图格式校验失败：${error.message}。请纠正草稿并重新输出符合画布桥接约定的纯 JSON，包含实际绘图操作或 scenePath。原请求：${prompt}`);
+        plan = await loadScene(parsePlan(raw, context), this.draftDir);
       }
       if (this.destroyed || this.cancelled) throw Error('已取消');
       if (plan.kind === 'clarification') {
@@ -343,8 +417,9 @@ export class ChatPanel {
         const result = await applyPlan({ app: this.plugin.app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
         this.lastResult = result;
         this.session.lastResult = result;
+        answer.skillEvidence = { skill: this.drawingSkill.name, source: this.drawingSkill.sourceInfo?.path, tools: this.client.toolEvents.slice(), scenePath: result.scenePath };
         answer.text = plan.message;
-        answer.receipt = `✓ 已写入并保存 · ${result.nodes} 个节点 · ${result.edges} 条连接${result.updates ? ' · ' + result.updates + ' 处修改' : ''}`;
+        answer.receipt = `✓ 已写入并保存 · ${result.nodes} 个节点 · ${result.edges} 条连接${result.updates ? ' · ' + result.updates + ' 处修改' : ''} · 本地 Skill`;
         rendered.text.textContent = answer.text;
         this.el('div', 'edpi-receipt', rendered.row, answer.receipt);
         this.status.textContent = '绘制完成';

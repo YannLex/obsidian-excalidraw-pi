@@ -1,3 +1,5 @@
+import { prepareScene } from './scene.mjs';
+
 export function captureCanvas(view) {
   if (view.getViewType() !== 'excalidraw' || !view.excalidrawAPI || !view.file) throw Error('当前画布尚未就绪');
   const elements = view.excalidrawAPI.getSceneElements().filter(e => !e.isDeleted);
@@ -33,10 +35,13 @@ export async function applyPlan({ app, view, snapshot, plan, createEA }) {
   const ea = createEA(view);
   try {
     ea.setView(view);
-    ea.setStyle({ fontFamily: 3, fontSize: 20, strokeWidth: 1.5, roughness: 1, strokeColor: '#495057', backgroundColor: 'transparent' });
+    ea.setStyle({ fontFamily: 3, fontSize: 20, strokeWidth: 1.5, roughness: 0, strokeColor: '#495057', backgroundColor: 'transparent' });
     ea.copyViewElementsToEAforEditing(copies);
     const originX = live.length ? Math.min(...live.map(e => e.x)) : 0;
     const originY = live.length ? Math.max(...live.map(e => e.y + e.height)) + 140 : 0;
+    if (plan.kind === 'scene') {
+      for (const element of prepareScene(plan.elements, { x: originX, y: originY }, live.map(e => e.id))) ea.elementsDict[element.id] = element;
+    }
     const nodeIds = new Map();
     for (const n of plan.nodes) {
       ea.setStyle({ strokeColor: n.stroke ?? '#495057', backgroundColor: n.fill ?? 'transparent' });
@@ -70,15 +75,15 @@ export async function applyPlan({ app, view, snapshot, plan, createEA }) {
     }
     const ids = ea.getElements().map(e => e.id);
     assertTarget();
-    if (!await ea.addElementsToView(false, false, true)) throw Error('Excalidraw 写入失败');
+    if (!await ea.addElementsToView(false, false, true, plan.kind === 'scene')) throw Error('Excalidraw 写入失败');
     await view.save(false, true);
     assertTarget();
     const readback = view.excalidrawAPI.getSceneElements().filter(e => !e.isDeleted);
     if (!ids.every(id => readback.some(e => e.id === id))) throw Error('写入后的画布回读校验失败');
     const added = readback.filter(e => ids.includes(e.id));
-    if (plan.nodes.length || plan.edges.length) {
+    if (plan.kind === 'scene' || plan.nodes.length || plan.edges.length) {
       try { ea.viewZoomToElements(true, added); } catch { /* Saving does not depend on viewport focus. */ }
     }
-    return { ids, path: snapshot.path, nodes: plan.nodes.length, edges: plan.edges.length, updates: plan.updates.length };
+    return { ids, path: snapshot.path, nodes: plan.kind === 'scene' ? plan.elements.filter(e => !['text', 'arrow', 'line', 'freedraw'].includes(e.type)).length : plan.nodes.length, edges: plan.kind === 'scene' ? plan.elements.filter(e => ['arrow', 'line'].includes(e.type)).length : plan.edges.length, updates: plan.updates.length, ...(plan.kind === 'scene' ? { scenePath: plan.scenePath } : {}) };
   } finally { ea.destroy(); }
 }

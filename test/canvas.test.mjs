@@ -48,3 +48,9 @@ test('does not overwrite bound text changed while the model was working',async()
  const snapshot=captureCanvas(s.view);s.scene.find(e=>e.id==='label').version=2;
  await assert.rejects(applyPlan({app:s.app,view:s.view,snapshot,plan:{...plan,nodes:[],edges:[],updates:[{id:'old',label:'replacement'}]},createEA:()=>s.ea}),/已被修改/);assert.equal(s.commits,0);
 });
+test('writes full native skill scene with typography, lines and style intact',async()=>{
+ const s=setup(),snapshot=captureCanvas(s.view);
+ const native={kind:'scene',nodes:[],edges:[],updates:[],elements:[{id:'heading',type:'text',text:'Skill 标题',x:0,y:0,width:200,height:40,fontSize:32,fontFamily:3,roughness:0,strokeColor:'#1e40af'},{id:'line',type:'line',x:0,y:80,width:300,height:0,points:[[0,0],[300,0]],roughness:0}]};
+ const result=await applyPlan({app:s.app,view:s.view,snapshot,plan:native,createEA:()=>s.ea});
+ assert.equal(s.commits,1);assert.equal(result.ids.length,2);const title=s.scene.find(e=>e.text==='Skill 标题');assert.equal(title.fontSize,32);assert.equal(title.roughness,0);assert.equal(title.strokeColor,'#1e40af');assert.ok(s.scene.some(e=>e.type==='line'));
+});

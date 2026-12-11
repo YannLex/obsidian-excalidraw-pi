@@ -9,12 +9,13 @@ export class PiClient {
     this.sequence = 0;
     this.closed = false;
     this.buffer = '';
+    this.toolEvents = [];
   }
   start() {
     if (this.child) return;
     const o = this.options;
-    const args = ['--mode', 'rpc', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--no-prompt-templates'];
-    if (o.systemPrompt) args.push('--system-prompt', o.systemPrompt);
+    const args = ['--mode', 'rpc', '--tools', 'read,bash,edit,write', '--no-extensions', '--no-mcp', '--no-context-files', '--no-prompt-templates'];
+    if (o.systemPrompt) args.push('--append-system-prompt', o.systemPrompt);
     if (o.sessionFile) args.push('--session', o.sessionFile);
     else if (o.sessionDir) args.push('--session-dir', o.sessionDir);
     else args.push('--no-session');
@@ -60,6 +61,11 @@ export class PiClient {
       }
       const turn = this.turn;
       if (!turn) continue;
+      if (event.type === 'tool_execution_start') {
+        const tool = { name: event.toolName, ...(typeof event.args?.path === 'string' ? { path: event.args.path } : {}) };
+        this.toolEvents.push(tool);
+        this.options.onTool?.(tool);
+      }
       if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') turn.onDelta?.(event.assistantMessageEvent.delta);
       if (event.type === 'message_end' && event.message?.role === 'assistant') {
         turn.text = (event.message.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
@@ -74,6 +80,7 @@ export class PiClient {
   }
   prompt(message, onDelta) {
     if (this.turn) return Promise.reject(Error('Pi 正在处理上一条消息'));
+    this.toolEvents = [];
     let resolve, reject;
     const result = new Promise((yes, no) => { resolve = yes; reject = no; });
     const timer = setTimeout(() => { this.finishTurn(Error('Pi 绘图请求超时')); this.dispose(); }, this.options.turnTimeout ?? 240000);

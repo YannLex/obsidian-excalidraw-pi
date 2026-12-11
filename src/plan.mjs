@@ -19,6 +19,10 @@ export function parsePlan(text, existing = []) {
   try { p = JSON.parse(source); } catch { throw Error('Pi 未返回有效绘图 JSON'); }
   if (!p || typeof p !== 'object') throw Error('无效绘图 JSON');
   if (p.kind === 'clarification') return { kind: p.kind, message: label(p.message), nodes: [], edges: [], updates: [] };
+  if (p.kind === 'scene') {
+    if (!(typeof p.scenePath === 'string' && p.scenePath.length) && !Array.isArray(p.elements)) throw Error('缺少 Excalidraw 草稿文件');
+    return { kind: p.kind, message: typeof p.message === 'string' ? p.message.slice(0, 2000) : '已按本地 Skill 设计。', scenePath: p.scenePath, elements: p.elements, nodes: [], edges: [], updates: [] };
+  }
   if (p.kind !== 'drawing') throw Error('缺少绘图操作类型');
   const rawNodes = p.nodes ?? [], edges = p.edges ?? [], rawUpdates = p.updates ?? [];
   if (![rawNodes, edges, rawUpdates].every(Array.isArray)) throw Error('图形操作必须是数组');
@@ -58,11 +62,14 @@ export function contextUsage(stats) {
   return { tokens, window: c.contextWindow, percent: tokens === null ? null : Math.min(100, Math.max(0, tokens / c.contextWindow * 100)) };
 }
 
-export const SYSTEM_PROMPT = `你是 Obsidian Excalidraw 专用绘图助手。用户通过聊天要求你直接修改当前画布。
-只输出一个 JSON 对象，不能输出 Markdown、代码、工具调用或绘图建议。
+export const SYSTEM_PROMPT = `你是 Obsidian Excalidraw 专用绘图助手。沿用本机 Pi 的 Skills、模型配置和工具能力。
+每次绘图必须实际使用本地 excalidraw-diagram Skill，读取它要求的调色板与文字度量参考，遵守它的构图、语义配色、字体、留白和几何验证规则。不要把所有概念画成相同盒子。
+你可读取参考文件、用 Python 等脚本制作并验证草稿。用户消息给出草稿目录；只在该目录写草稿和渲染产物，不直接修改、覆盖当前 Obsidian 文件。目标是向实时画布交付一组可编辑图形；最终导入、ID 重映射、Obsidian 序列化与回读由插件完成。
+新图优先生成标准的 plain .excalidraw JSON 草稿，使用 Skill 的渲染/几何检查脚本验证，不要自行写 .excalidraw.md 文件。只创建用户明确要求的新图，不生成无关笔记。最终只返回 {"kind":"scene","message":"简短中文说明","scenePath":"草稿的绝对路径.excalidraw"}。保留原始 Excalidraw 元素的完整样式、字号、线条和布局；不要转成固定盒子模板。
+如果用户只需修改现有图形，可以返回下面的 drawing 操作；如果需要提问或只解释，则返回 clarification。最终回复必须是一个 JSON 对象，不能只输出文字建议；工具调用可以正常使用。
 结构：{"kind":"drawing","message":"简短中文说明","nodes":[{"id":"a","label":"节点文字","shape":"rectangle","x":0,"y":0}],"edges":[{"from":"a","to":"b","label":"关系"}],"updates":[]}。
 nodes 是新增的可编辑图形，shape 只能是 rectangle、ellipse、diamond、text。坐标相对于新图左上角，推荐横向间距 320，纵向间距 180，避免重叠；长标签换行。节点 ID 必须唯一，只用英文、数字、下划线。
 edges 连接新增节点或上下文中已存在的图形 ID。可选 fill、stroke 只能用十六进制颜色。
 updates 可修改上下文中已有元素：{"id":"原元素ID","label":"新文字","fill":"#fff","stroke":"#333","x":10,"y":20}，坐标是原画布绝对坐标。尽量保留原图，用户没要求就不要修改已有元素。
 如果用户要求画图，必须提供实际 nodes、edges 或 updates，不能只解释。如果必须向用户澄清，或用户在提问而非要求修改，输出 {"kind":"clarification","message":"你的问题或回答"}。
-禁止清空、删除或执行任意代码。每次最多 80 节点。message 不要声称已经绘制，插件会在真实写入并保存成功后才确认。`;
+禁止清空、删除或直接写当前画布文件。drawing 每次最多 80 节点；scene 最多 800 个元素。message 不要声称已经绘制，插件会在真实写入并保存成功后才确认。`;
