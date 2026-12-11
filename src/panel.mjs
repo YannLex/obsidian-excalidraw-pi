@@ -259,6 +259,7 @@ export class ChatPanel {
     this.setBusy(false);
     this.status.textContent = '正在创建新会话…';
     try {
+      const preferences = this.plugin.settings.newSessionDefaults ?? { model: this.model?.value, thinking: this.thinking?.value };
       const result = await this.client.request('new_session');
       if (result?.cancelled) throw Error('Pi 取消了新会话操作');
       if (this.destroyed) return;
@@ -270,6 +271,7 @@ export class ChatPanel {
       this.renderConversation();
       this.input.value = '';
       this.updateUsage(null);
+      await this.applyNewSessionDefaults(preferences);
       await this.refreshConfiguration();
       await this.refreshUsage();
       await this.plugin.persist();
@@ -282,6 +284,13 @@ export class ChatPanel {
       if (!this.destroyed) this.setBusy(false);
     }
   }
+  async applyNewSessionDefaults(preferences, client = this.client) {
+    const model = this.models?.find(m => m.provider + '/' + m.id === preferences?.model);
+    if (!model) return;
+    await client.request('set_model', { provider: model.provider, modelId: model.id });
+    const supported = await client.request('get_available_thinking_levels');
+    if (supported.levels?.includes(preferences.thinking)) await client.request('set_thinking_level', { level: preferences.thinking });
+  }
   async connect() {
     if (this.connecting) return this.connecting;
     if (!this.plugin.settings.piEnabled) { this.status.textContent = '请在插件设置中启用 Pi'; return; }
@@ -289,7 +298,8 @@ export class ChatPanel {
     this.configuring = true;
     const task = (async () => {
       const base = this.plugin.app.vault.adapter.getBasePath();
-      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, sessionFile: this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined, onTool: () => { if (!this.destroyed) this.status.textContent = 'Pi 正在执行工具…'; } });
+      const sessionFile = this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined;
+      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, sessionFile, onTool: () => { if (!this.destroyed) this.status.textContent = 'Pi 正在执行工具…'; } });
       this.client = client;
       client.start();
       const [state, catalog] = await Promise.all([client.request('get_state'), client.request('get_available_models')]);
@@ -298,6 +308,7 @@ export class ChatPanel {
       this.model.replaceChildren();
       for (const m of this.models) this.option(this.model, m.provider + '/' + m.id, m.name ?? m.id);
       if (state.model) this.model.value = state.model.provider + '/' + state.model.id;
+      if (!sessionFile) await this.applyNewSessionDefaults(this.plugin.settings.newSessionDefaults, client);
       await this.refreshConfiguration(client);
       await this.refreshUsage(client);
       if (this.destroyed || this.client !== client) return;
@@ -334,6 +345,7 @@ export class ChatPanel {
       } else await this.client.request('set_thinking_level', { level: this.thinking.value });
       await this.refreshConfiguration();
       await this.refreshUsage();
+      this.plugin.settings.newSessionDefaults = { model: this.model.value, thinking: this.thinking.value };
       await this.plugin.persist();
       this.status.textContent = 'Pi 已就绪';
     } catch (error) {
