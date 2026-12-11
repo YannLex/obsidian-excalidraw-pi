@@ -18,7 +18,7 @@ export class PiClient {
     if (o.sessionFile) args.push('--session', o.sessionFile);
     else if (o.sessionDir) args.push('--session-dir', o.sessionDir);
     else args.push('--no-session');
-    const paths = [dirname(o.command), join(homedir(), 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''];
+    const paths = [dirname(o.command), join(homedir(), 'bin'), join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''];
     this.child = (o.spawn ?? nodeSpawn)(o.command, args, { cwd: o.cwd, env: { ...process.env, PATH: paths.join(delimiter) }, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', data => this.read(data));
