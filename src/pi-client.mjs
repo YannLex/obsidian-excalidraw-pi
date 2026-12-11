@@ -14,11 +14,8 @@ export class PiClient {
   start() {
     if (this.child) return;
     const o = this.options;
-    const args = ['--mode', 'rpc', '--tools', 'read,bash,edit,write', '--no-extensions', '--no-mcp', '--no-context-files', '--no-prompt-templates'];
-    if (o.systemPrompt) args.push('--append-system-prompt', o.systemPrompt);
+    const args = ['--mode', 'rpc'];
     if (o.sessionFile) args.push('--session', o.sessionFile);
-    else if (o.sessionDir) args.push('--session-dir', o.sessionDir);
-    else args.push('--no-session');
     const paths = [dirname(o.command), join(homedir(), 'bin'), join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH ?? ''];
     this.child = (o.spawn ?? nodeSpawn)(o.command, args, { cwd: o.cwd, env: { ...process.env, PATH: paths.join(delimiter) }, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
     this.child.stdout.setEncoding('utf8');

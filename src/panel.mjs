@@ -1,11 +1,13 @@
 import { setIcon } from 'obsidian';
-import { join } from 'node:path';
+import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { PiClient } from './pi-client.mjs';
-import { parsePlan, contextUsage, SYSTEM_PROMPT } from './plan.mjs';
+import { parsePlan, contextUsage } from './plan.mjs';
 import { captureCanvas, applyPlan } from './canvas.mjs';
 import { fitWindow } from './window-geometry.mjs';
 import { loadScene } from './scene.mjs';
+import { drawingPaths } from './native-output.mjs';
 
 export class ChatPanel {
   constructor(plugin, view) {
@@ -197,7 +199,7 @@ export class ChatPanel {
     this.history.hidden = false;
     this.history.replaceChildren();
     for (const message of this.messages) this.renderMessage(message);
-    if (!this.messages.length) this.el('p', 'edpi-welcome', this.history, '描述要画的内容，Pi 会使用本地 excalidraw-diagram Skill 在当前画布绘图。');
+    if (!this.messages.length) this.el('p', 'edpi-welcome', this.history, '直接与本机 Pi 对话。它生成的绘图文件会连接到当前画布。');
   }
   toggleSessionList() {
     if (!this.sessionList.hidden) { this.renderConversation(); return; }
@@ -286,32 +288,19 @@ export class ChatPanel {
     this.configuring = true;
     const task = (async () => {
       const base = this.plugin.app.vault.adapter.getBasePath();
-      const sessionDir = join(base, this.plugin.manifest.dir, 'sessions');
-      this.draftDir = join(base, this.plugin.manifest.dir, 'drafts');
-      await this.plugin.app.vault.adapter.mkdir(this.plugin.manifest.dir + '/drafts');
-      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, systemPrompt: SYSTEM_PROMPT, sessionDir, sessionFile: this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined, onTool: tool => { if (!this.destroyed) this.status.textContent = tool.name === 'read' ? 'Pi 正在读取 Skill / 参考资料…' : 'Pi 正在制作与验证草稿…'; } });
+      const client = new PiClient({ command: this.plugin.settings.piCommand, cwd: base, sessionFile: this.session.sessionFile && existsSync(this.session.sessionFile) ? this.session.sessionFile : undefined, onTool: () => { if (!this.destroyed) this.status.textContent = 'Pi 正在执行工具…'; } });
       this.client = client;
       client.start();
-      const [state, catalog, commands] = await Promise.all([client.request('get_state'), client.request('get_available_models'), client.request('get_commands')]);
+      const [state, catalog] = await Promise.all([client.request('get_state'), client.request('get_available_models')]);
       if (this.destroyed || this.client !== client) return;
       this.models = catalog.models ?? [];
-      this.drawingSkill = commands.commands?.find(c => c.name === 'skill:excalidraw-diagram');
       this.model.replaceChildren();
       for (const m of this.models) this.option(this.model, m.provider + '/' + m.id, m.name ?? m.id);
-      const preferred = this.session.model || (this.session.sessionFile ? '' : this.plugin.settings.model);
-      if (preferred && this.models.some(m => m.provider + '/' + m.id === preferred)) {
-        const m = this.models.find(m => m.provider + '/' + m.id === preferred);
-        await client.request('set_model', { provider: m.provider, modelId: m.id });
-      } else if (state.model) this.model.value = state.model.provider + '/' + state.model.id;
+      if (state.model) this.model.value = state.model.provider + '/' + state.model.id;
       await this.refreshConfiguration(client);
-      const level = this.session.thinking || (this.session.sessionFile ? '' : this.plugin.settings.thinking);
-      if (level && [...this.thinking.options].some(o => o.value === level)) {
-        await client.request('set_thinking_level', { level });
-        await this.refreshConfiguration(client);
-      }
       await this.refreshUsage(client);
       if (this.destroyed || this.client !== client) return;
-      this.status.textContent = this.drawingSkill ? 'Pi 已就绪 · 本地绘图 Skill' : 'Pi 未发现 excalidraw-diagram Skill';
+      this.status.textContent = 'Pi 已就绪';
     })();
     this.connecting = task;
     try { await task; }
@@ -344,8 +333,6 @@ export class ChatPanel {
       } else await this.client.request('set_thinking_level', { level: this.thinking.value });
       await this.refreshConfiguration();
       await this.refreshUsage();
-      this.plugin.settings.model = this.model.value;
-      this.plugin.settings.thinking = this.thinking.value;
       await this.plugin.persist();
       this.status.textContent = 'Pi 已就绪';
     } catch (error) {
@@ -366,7 +353,7 @@ export class ChatPanel {
     this.ringText.textContent = percent === null || percent === undefined ? '—' : Math.round(percent) + '%';
     const compact = n => n >= 1000 ? (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k' : String(n);
     this.usageCount.textContent = usage ? `${usage.tokens === null ? '待更新' : compact(usage.tokens)} / ${compact(usage.window)}` : '待更新';
-    const description = usage ? `当前上下文：${usage.tokens === null ? '待更新' : usage.tokens.toLocaleString()} / ${usage.window.toLocaleString()} tokens。包含系统提示、当前画布摘要、对话和模型回复。` : '当前上下文用量暂不可用，首条回复后更新。';
+    const description = usage ? `Pi 当前上下文：${usage.tokens === null ? '待更新' : usage.tokens.toLocaleString()} / ${usage.window.toLocaleString()} tokens。` : '当前上下文用量暂不可用，首条回复后更新。';
     this.usageButton.setAttribute('aria-label', description);
     this.usageButton.title = description;
     this.usageDetails.textContent = description;
@@ -379,57 +366,45 @@ export class ChatPanel {
     return { row, text };
   }
   async send() {
-    const message = this.input.value.trim();
-    if (!message || this.busy || this.destroyed || this.configuring || !this.plugin.settings.piEnabled) return;
+    const message = this.input.value;
+    if (!message.trim() || this.busy || this.destroyed || this.configuring || !this.plugin.settings.piEnabled) return;
     this.cancelled = false;
     this.setBusy(true);
     let answer, rendered;
     try {
       await this.connect();
       if (this.destroyed || this.cancelled) throw Error('已取消');
-      if (!this.drawingSkill) throw Error('本机 Pi 未发现 excalidraw-diagram Skill，请先在 Pi 中安装或启用它');
       const snapshot = captureCanvas(this.view);
-      const context = snapshot.elements.slice().sort((a, b) => Number(b.selected) - Number(a.selected)).slice(0, 120);
+      const startedAt = Date.now();
       this.input.value = '';
       this.history.querySelector('.edpi-welcome')?.remove();
       this.messages.push({ role: 'user', text: message });
       this.renderMessage(this.messages.at(-1));
-      answer = { role: 'assistant', text: 'Pi 正在生成绘图…' };
+      answer = { role: 'assistant', text: '' };
       rendered = this.renderMessage(answer);
       this.status.textContent = 'Pi 正在思考…';
-      const prompt = `/skill:excalidraw-diagram 用户要求：${message}\n草稿目录：${this.draftDir}\n交付 plain .excalidraw 草稿，最终返回 kind=scene 与 scenePath，由插件导入实时画布。请实际读取 Skill 的 color-palette.md 与 text-metrics.md 并执行几何验证；如需要渲染，使用 Skill 自带脚本。修改现有元素可以使用 kind=drawing 的 updates。\n目标画布：${snapshot.path}\n当前元素（selected=true 是选中元素；所有新增元素由插件统一放到现有图形下方空白处）：\n${JSON.stringify(context)}`;
-      let raw = await this.client.prompt(prompt, () => { if (!this.destroyed) this.status.textContent = 'Pi 正在生成绘图…'; });
-      const skillTools = this.client.toolEvents.slice();
-      let plan;
-      try { plan = await loadScene(parsePlan(raw, context), this.draftDir); }
-      catch (error) {
-        if (this.cancelled || this.destroyed) throw Error('已取消');
-        this.status.textContent = '正在纠正绘图格式…';
-        raw = await this.client.prompt(`/skill:excalidraw-diagram 绘图格式校验失败：${error.message}。请纠正草稿并重新输出符合画布桥接约定的纯 JSON，包含实际绘图操作或 scenePath。原请求：${prompt}`);
-        skillTools.push(...this.client.toolEvents);
-        plan = await loadScene(parsePlan(raw, context), this.draftDir);
-      }
+      let streamed = '';
+      const raw = await this.client.prompt(message, delta => {
+        if (!this.destroyed) { streamed += delta; rendered.text.textContent = streamed; this.history.scrollTop = this.history.scrollHeight; }
+      });
       if (this.destroyed || this.cancelled) throw Error('已取消');
-      if (plan.kind === 'clarification') {
-        answer.text = plan.message;
-        rendered.text.textContent = answer.text;
-        this.status.textContent = 'Pi 已回复 · 画布未修改';
-      } else {
-        this.status.textContent = '正在写入并保存画布…';
-        const result = await applyPlan({ app: this.plugin.app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
+      answer.text = raw;
+      rendered.text.textContent = raw;
+      this.status.textContent = 'Pi 已回复';
+      let result;
+      try { result = await this.importOutput(raw, snapshot, startedAt); }
+      catch (error) { this.status.textContent = 'Pi 已回复 · 图形导入失败：' + error.message; }
+      if (result) {
         this.lastResult = result;
         this.session.lastResult = result;
-        answer.skillEvidence = { skill: this.drawingSkill.name, source: this.drawingSkill.sourceInfo?.path, tools: skillTools, scenePath: result.scenePath };
-        answer.text = plan.message;
-        answer.receipt = `✓ 已写入并保存 · ${result.nodes} 个节点 · ${result.edges} 条连接${result.updates ? ' · ' + result.updates + ' 处修改' : ''} · 本地 Skill`;
-        rendered.text.textContent = answer.text;
+        answer.receipt = result.direct ? '✓ 当前画布文件已更新' : `✓ 已导入并保存 · ${result.ids.length} 个元素`;
         this.el('div', 'edpi-receipt', rendered.row, answer.receipt);
         this.status.textContent = '绘制完成';
       }
     } catch (error) {
       if (this.destroyed) return;
-      const text = this.cancelled ? '已取消，未确认新的绘图结果。' : '未完成绘图：' + error.message;
-      this.status.textContent = this.cancelled ? '已停止' : '绘图失败';
+      const text = this.cancelled ? '已取消。' : 'Pi 请求失败：' + error.message;
+      this.status.textContent = this.cancelled ? '已停止' : '请求失败';
       if (rendered) { answer.text = text; rendered.text.textContent = text; rendered.row.classList.add('edpi-error'); }
       else { answer = { role: 'assistant', text }; this.renderMessage(answer); }
     } finally {
@@ -442,6 +417,39 @@ export class ChatPanel {
         this.history.scrollTop = this.history.scrollHeight;
       }
     }
+  }
+  async importOutput(raw, snapshot, startedAt) {
+    const app = this.plugin.app, base = app.vault.adapter.getBasePath();
+    let structured;
+    try { structured = parsePlan(raw, snapshot.elements); } catch { /* Native Pi replies need no output schema. */ }
+    if (structured && structured.kind !== 'clarification') {
+      if (structured.scenePath) structured.scenePath = resolve(base, structured.scenePath);
+      const plan = await loadScene(structured, structured.scenePath ? dirname(structured.scenePath) : base);
+      return applyPlan({ app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
+    }
+    for (const path of drawingPaths(raw, this.client.toolEvents, base)) {
+      let info;
+      try { info = await stat(path); } catch { continue; }
+      if (!info.isFile() || info.mtimeMs < startedAt) continue;
+      if (this.destroyed || this.cancelled || this.view.file?.path !== snapshot.path) throw Error('目标画布已关闭或切换');
+      let plan;
+      const rel = relative(base, path);
+      if (path.endsWith('.excalidraw.md')) {
+        const file = !rel.startsWith('..') && !isAbsolute(rel) ? app.vault.getAbstractFileByPath(rel) : null;
+        if (!file) continue;
+        const scene = await this.view.containerEl.ownerDocument.defaultView.ExcalidrawAutomate.getSceneFromFile(file);
+        if (!scene?.elements) continue;
+        if (rel === snapshot.path) {
+          const before = new Map(snapshot.elements.map(e => [e.id, e]));
+          const ids = scene.elements.filter(e => !before.has(e.id) || before.get(e.id).version !== e.version).map(e => e.id);
+          this.view.excalidrawAPI.updateScene({ elements: scene.elements });
+          return { ids, path: snapshot.path, nodes: 0, edges: 0, updates: ids.length, direct: true };
+        }
+        plan = { kind: 'scene', elements: scene.elements, scenePath: path, nodes: [], edges: [], updates: [] };
+      } else plan = await loadScene({ kind: 'scene', scenePath: path, nodes: [], edges: [], updates: [] }, dirname(path));
+      return applyPlan({ app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
+    }
+    return null;
   }
   async stop() {
     this.cancelled = true;
