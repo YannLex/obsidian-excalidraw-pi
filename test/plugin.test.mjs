@@ -8,6 +8,8 @@ const require = createRequire(import.meta.url);
 await mkdir(new URL('../artifacts/', import.meta.url), { recursive: true });
 await build({ entryPoints: [new URL('../src/main.mjs', import.meta.url).pathname], bundle: true, platform: 'node', target: 'node18', format: 'cjs', external: ['obsidian'], outfile: new URL('../artifacts/test-plugin.cjs', import.meta.url).pathname });
 const source = await readFile(new URL('../artifacts/test-plugin.cjs', import.meta.url), 'utf8');
+await build({ entryPoints: [new URL('../src/panel.mjs', import.meta.url).pathname], bundle: true, platform: 'node', target: 'node18', format: 'cjs', external: ['obsidian'], outfile: new URL('../artifacts/test-panel.cjs', import.meta.url).pathname });
+const panelSource = await readFile(new URL('../artifacts/test-panel.cjs', import.meta.url), 'utf8');
 class Plugin {
   constructor(app) { this.app = app; this.tabs = []; this.commands = []; }
   async loadData() { return null; }
@@ -54,4 +56,34 @@ test('disabling Pi persists the setting and reconnects each panel once', async (
 });
 test('transparency updates open panels and survives saved-data roundtrip', async () => {
   const s = await setup();await s.row('背景透明度').control.change(37);assert.equal(s.plugin.saved.settings.transparency,37);assert.equal(s.count(),0);s.plugin.onunload();assert.equal(s.plugin.panels.size,0);
+});
+
+function sessionPanel(result = {}) {
+  const module = { exports: {} };
+  runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {} } : require(s), process, console, setTimeout, clearTimeout });
+  const panel = Object.create(module.exports.ChatPanel.prototype);
+  const old = { messages: [{ role: 'user', text: 'old conversation' }], sessionFile: 'old.jsonl', window: {x:20,y:30,width:380,height:440}, lastResult: {ids:['old-drawing']} };
+  const calls = [];
+  Object.assign(panel, {
+    path: 'canvas', session: old, messages: old.messages, lastResult: old.lastResult,
+    client: { closed: false, async request(type) { calls.push(type); return result; } },
+    plugin: { settings: {piEnabled:true}, data: {sessions:{canvas:old}}, async persist() {} },
+    status:{textContent:''}, history:{replaceChildren(){}}, input:{value:'draft',focus(){}},
+    setBusy() {}, updateUsage() {}, el() {},
+    async refreshConfiguration() { this.session.sessionFile='new.jsonl'; }, async refreshUsage() {},
+  });
+  return {panel,old,calls};
+}
+test('new session resets Pi and chat while preserving window geometry and prior history', async () => {
+  const {panel,old,calls}=sessionPanel();await panel.newSession();
+  assert.deepEqual(calls,['new_session']);assert.equal(panel.messages.length,0);assert.equal(panel.session.sessionFile,'new.jsonl');
+  assert.deepEqual(panel.session.window,old.window);assert.equal(panel.plugin.data.sessions.canvas,panel.session);
+  assert.equal(panel.session.previousSessions.at(-1).sessionFile,'old.jsonl');assert.deepEqual(panel.session.previousSessions.at(-1).messages,old.messages);
+  assert.equal(panel.lastResult,undefined);assert.equal(panel.input.value,'');
+});
+test('canceled native new-session operation leaves existing chat intact', async () => {
+  const {panel,old}=sessionPanel({cancelled:true});await panel.newSession();assert.equal(panel.session,old);assert.equal(panel.messages,old.messages);
+});
+test('does not start a new session while a drawing or configuration is running', async () => {
+  const {panel,calls}=sessionPanel();panel.busy=true;await panel.newSession();panel.busy=false;panel.configuring=true;await panel.newSession();assert.equal(calls.length,0);
 });
