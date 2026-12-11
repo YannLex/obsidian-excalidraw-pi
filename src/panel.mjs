@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { PiClient } from './pi-client.mjs';
 import { parsePlan, contextUsage, SYSTEM_PROMPT } from './plan.mjs';
 import { captureCanvas, applyPlan } from './canvas.mjs';
+import { fitWindow } from './window-geometry.mjs';
 
 export class ChatPanel {
   constructor(plugin, view) {
@@ -29,8 +30,13 @@ export class ChatPanel {
     this.el('span', 'edpi-accent', head, '✦');
     this.el('strong', '', head, '绘图助手');
     this.el('span', 'edpi-agent', head, 'Pi');
+    this.newSessionButton = this.iconButton(head, 'plus', '新会话', () => this.newSession());
     this.iconButton(head, 'settings-2', '打开插件设置', () => plugin.openSettings());
     this.iconButton(head, 'minus', '收起聊天', () => this.setCollapsed(true));
+    head.title = '拖动标题栏移动窗口';
+    head.addEventListener('pointerdown', event => {
+      if (!event.target.closest('button, input, select, textarea')) this.startGesture(event, 'move');
+    });
     this.el('div', 'edpi-target', this.chat, '当前画布 · ' + view.file.basename);
     this.history = this.el('div', 'edpi-messages', this.chat);
     this.history.setAttribute('aria-label', '聊天记录');
@@ -69,6 +75,14 @@ export class ChatPanel {
     this.el('span', 'edpi-muted', usageLabel, 'Context');
     this.usageDetails = this.el('div', 'edpi-context-detail', this.chat);
     this.usageDetails.hidden = true;
+    const resize = this.button(this.chat, '', () => {}, 'edpi-resize');
+    resize.setAttribute('aria-label', '调整聊天窗口大小');
+    resize.title = '拖动以调整窗口大小';
+    setIcon(resize, 'grip');
+    resize.addEventListener('pointerdown', event => this.startGesture(event, 'resize'));
+    this.windowObserver = new this.doc.defaultView.ResizeObserver(() => { if (!this.gestureCleanup) this.applyWindow(); });
+    this.windowObserver.observe(view.contentEl);
+    this.applyWindow();
     this.updateUsage(null);
     this.updateAppearance();
     this.setBusy(false);
@@ -92,6 +106,7 @@ export class ChatPanel {
     button.setAttribute('aria-label', label);
     button.title = label;
     setIcon(button, icon);
+    return button;
   }
   option(select, value, label) {
     const option = this.el('option', '', select, label);
@@ -101,7 +116,57 @@ export class ChatPanel {
     this.collapsed = value;
     this.chat.hidden = value;
     this.restore.hidden = !value;
+    if (value) {
+      this.root.style.width = '';
+      this.root.style.height = '';
+      this.root.classList.remove('edpi-sized');
+    } else this.applyWindow();
     if (!value) { this.input.focus(); this.history.scrollTop = this.history.scrollHeight; }
+  }
+  applyWindow() {
+    if (this.destroyed || this.collapsed || !this.session.window) return;
+    const host = this.view.contentEl.getBoundingClientRect();
+    if (!host.width || !host.height) return;
+    const geometry = fitWindow(this.session.window, host);
+    this.session.window = geometry;
+    Object.assign(this.root.style, { left: geometry.x + 'px', top: geometry.y + 'px', right: 'auto', bottom: 'auto', width: geometry.width + 'px', height: geometry.height + 'px' });
+    this.root.classList.add('edpi-sized');
+  }
+  startGesture(event, mode) {
+    if (event.button !== 0 || this.gestureCleanup) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const host = this.view.contentEl.getBoundingClientRect(), rect = this.root.getBoundingClientRect();
+    const start = { x: rect.left - host.left, y: rect.top - host.top, width: rect.width, height: rect.height };
+    const pointer = event.pointerId, startX = event.clientX, startY = event.clientY;
+    const move = e => {
+      if (e.pointerId !== pointer) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const bounds = this.view.contentEl.getBoundingClientRect();
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      this.session.window = fitWindow(mode === 'move' ? { ...start, x: start.x + dx, y: start.y + dy } : { ...start, width: Math.min(start.width + dx, bounds.width - start.x - 12), height: Math.min(start.height + dy, bounds.height - start.y - 12) }, bounds);
+      this.applyWindow();
+    };
+    const finish = e => {
+      if (e && e.type !== 'blur' && e.pointerId !== pointer) return;
+      e?.stopPropagation();
+      this.gestureCleanup();
+      this.plugin.persist().catch(error => this.connectionError(error));
+    };
+    this.gestureCleanup = () => {
+      this.doc.removeEventListener('pointermove', move, true);
+      this.doc.removeEventListener('pointerup', finish, true);
+      this.doc.removeEventListener('pointercancel', finish, true);
+      this.doc.defaultView.removeEventListener('blur', finish);
+      this.root.classList.remove('edpi-moving');
+      this.gestureCleanup = null;
+    };
+    this.root.classList.add('edpi-moving');
+    this.doc.addEventListener('pointermove', move, true);
+    this.doc.addEventListener('pointerup', finish, true);
+    this.doc.addEventListener('pointercancel', finish, true);
+    this.doc.defaultView.addEventListener('blur', finish);
   }
   updateAppearance() {
     const opacity = 100 - Math.min(100, Math.max(0, Number(this.plugin.settings.transparency) || 0));
@@ -114,6 +179,37 @@ export class ChatPanel {
     this.sendButton.disabled = !this.client || this.client.closed || !this.plugin.settings.piEnabled || this.configuring;
     this.model.disabled = value || this.configuring || !this.client || this.client.closed;
     this.thinking.disabled = this.model.disabled || this.thinking.options.length <= 1;
+    this.newSessionButton.disabled = value || this.configuring || !this.client || this.client.closed || !this.plugin.settings.piEnabled;
+  }
+  async newSession() {
+    if (this.busy || this.configuring || this.destroyed || !this.client || this.client.closed || !this.plugin.settings.piEnabled) return;
+    this.configuring = true;
+    this.setBusy(false);
+    this.status.textContent = '正在创建新会话…';
+    try {
+      const result = await this.client.request('new_session');
+      if (result?.cancelled) throw Error('Pi 取消了新会话操作');
+      if (this.destroyed) return;
+      const previous = this.session;
+      this.session = { messages: [], window: previous.window, previousSessions: [...(previous.previousSessions ?? []), { messages: previous.messages, sessionFile: previous.sessionFile, lastResult: previous.lastResult }] };
+      this.plugin.data.sessions[this.path] = this.session;
+      this.messages = this.session.messages;
+      this.lastResult = undefined;
+      this.history.replaceChildren();
+      this.el('p', 'edpi-welcome', this.history, '新会话已开启。描述要画或调整的内容，当前画布内容会保留。');
+      this.input.value = '';
+      this.updateUsage(null);
+      await this.refreshConfiguration();
+      await this.refreshUsage();
+      await this.plugin.persist();
+      this.status.textContent = '新会话已就绪';
+      this.input.focus();
+    } catch (error) {
+      if (!this.destroyed) this.status.textContent = '新会话创建失败：' + error.message;
+    } finally {
+      this.configuring = false;
+      if (!this.destroyed) this.setBusy(false);
+    }
   }
   async connect() {
     if (this.connecting) return this.connecting;
@@ -290,6 +386,8 @@ export class ChatPanel {
   }
   dispose() {
     this.destroyed = true;
+    this.gestureCleanup?.();
+    this.windowObserver?.disconnect();
     this.client?.dispose();
     this.root.remove();
     this.view.contentEl.classList.remove('edpi-host');
