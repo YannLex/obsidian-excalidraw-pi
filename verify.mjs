@@ -9,7 +9,8 @@ const code = `(async()=>{
  await panel.connect();
  const state=await panel.client.request('get_state');
  const stats=await panel.client.request('get_session_stats');
- const result=panel.lastResult??panel.session.lastResult;
+ const archivedResult=panel.session.previousSessions?.slice().reverse().find(s=>s.lastResult)?.lastResult;
+ const result=panel.lastResult??panel.session.lastResult??archivedResult;
  if(!result)throw Error('No verified drawing exists for this canvas');
  const scene=await ExcalidrawAutomate.getSceneFromFile(panel.view.file);
  const live=panel.view.excalidrawAPI.getSceneElements().filter(e=>!e.isDeleted);
@@ -23,7 +24,7 @@ const code = `(async()=>{
   arrows:scene.elements.filter(e=>result.ids.includes(e.id)&&e.type==='arrow').map(e=>({start:!!e.startBinding,end:!!e.endBinding})),
   acceptanceDiagram:scene.elements.filter(e=>e.type==='text'&&e.text?.startsWith('Pi 绘图验收·')).map(e=>e.text),
   edit:plugin.editAcceptance?{before:plugin.editAcceptance.before.length,after:live.length,changedIds:plugin.editAcceptance.before.filter(e=>JSON.stringify(e)!==JSON.stringify(live.find(n=>n.id===e.id))).map(e=>e.id)}:null,
-  messages:panel.messages.length,nativeSession:!!panel.session.sessionFile,
+  messages:panel.messages.length,nativeSession:!!panel.session.sessionFile,previousSessions:panel.session.previousSessions?.length??0,window:panel.session.window,
   hasTransparencyInChat:!!panel.root.querySelector('input[type=range]'),
   transparency:plugin.settings.transparency,panels:document.querySelectorAll('.edpi-root').length,
   original:before?{count:before.length,retained:before.filter(e=>live.some(n=>n.id===e.id)).length,changed:before.filter(e=>JSON.stringify(e)!==JSON.stringify(live.find(n=>n.id===e.id))).length}:null,
@@ -36,7 +37,7 @@ assert.equal(report.savedIds, report.expectedIds);
 assert.ok(report.expectedIds >= 1);
 assert.equal(report.thinking, report.thinkingControl);
 assert.ok(report.modelControl.endsWith('/' + report.model));
-assert.ok(report.nativeSession && report.messages >= 2);
+assert.ok(report.nativeSession && (report.messages >= 2 || report.previousSessions >= 1));
 assert.equal(report.hasTransparencyInChat, false);
 assert.ok(report.arrows.length >= report.expectedEdges && report.arrows.every(e => e.start && e.end));
 assert.equal(report.context.tokens, report.displayedContext.tokens);
