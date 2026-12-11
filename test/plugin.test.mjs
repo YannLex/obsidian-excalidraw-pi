@@ -98,3 +98,12 @@ test('switching history resumes the native Pi session and swaps saved transcript
 test('failed or canceled history switching preserves the current native-session record',async()=>{
  const {panel,old}=sessionPanel({cancelled:true});old.previousSessions=[{sessionFile:'archive',messages:[]}];await panel.switchSession(0);assert.equal(panel.session,old);assert.equal(panel.messages,old.messages);
 });
+test('chat forwards ordinary user text once without selecting skills or asking for JSON',async()=>{
+ const {panel}=sessionPanel();const sent=[];panel.input.value='只回复收到';panel.configuring=false;panel.busy=false;
+ panel.history={querySelector(){return null}};panel.renderMessage=()=>({text:{textContent:''},row:{classList:{add(){}}}});
+ panel.plugin.app={workspace:{getLeavesOfType:()=>[{view:panel.view}]}};
+ panel.view={file:{path:'canvas'},getViewType:()=> 'excalidraw',excalidrawAPI:{getSceneElements:()=>[],getAppState:()=>({selectedElementIds:{}})}};
+ panel.connect=async()=>{};panel.client.prompt=async message=>{sent.push(message);return '收到'};panel.client.toolEvents=[];
+ panel.importOutput=async()=>null;panel.plugin.persist=async()=>{};
+ await panel.send();assert.deepEqual(sent,['只回复收到']);assert.equal(panel.messages.at(-1).text,'收到');
+});
