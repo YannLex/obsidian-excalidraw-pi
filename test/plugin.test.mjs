@@ -35,12 +35,13 @@ class Setting {
   addText(cb) { return this.add('text', cb); }
   addButton(cb) { return this.add('button', cb); }
 }
-async function setup() {
+async function setup(saved = null) {
   const module = { exports: {} };
   const obsidian = { Plugin, PluginSettingTab, Setting, Notice: class {}, setIcon() {} };
   runInNewContext(source, { module, exports: module.exports, require: s => s === 'obsidian' ? obsidian : s === 'electron' ? {clipboard:{writeText(){}}} : require(s), process, console, setTimeout, clearTimeout });
   const app = { workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [] } };
   const plugin = new module.exports.default(app);
+  plugin.loadData = async () => saved;
   await plugin.onload();
   const tab = plugin.tabs[0];tab.display();
   let reconnects = 0;
@@ -62,7 +63,10 @@ test('transparency updates open panels and survives saved-data roundtrip', async
 function sessionPanel(result = {}) {
   const module = { exports: {} };
   const clipboardWrites=[];
-  runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {} } : s === 'electron' ? {clipboard:{writeText(text){clipboardWrites.push(text)}}} : require(s), process, console, setTimeout, clearTimeout });
+  class Component { load() {} unload() { this.unloaded=true; } }
+  const markdownCalls=[];
+  const MarkdownRenderer={async render(app,markdown,el,path,component){markdownCalls.push({markdown,path,component});el.textContent='rendered:'+markdown;}};
+  runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {}, Component, MarkdownRenderer } : s === 'electron' ? {clipboard:{writeText(text){clipboardWrites.push(text)}}} : require(s), process, console, setTimeout, clearTimeout });
   const panel = Object.create(module.exports.ChatPanel.prototype);
   const old = { messages: [{ role: 'user', text: 'old conversation' }], sessionFile: 'old.jsonl', window: {x:20,y:30,width:380,height:440}, lastResult: {ids:['old-drawing']} };
   const calls = [];
@@ -74,7 +78,7 @@ function sessionPanel(result = {}) {
     setBusy() {}, updateUsage() {}, el() {}, renderConversation() {}, renderSessionList() {},
     async refreshConfiguration() { this.session.sessionFile='new.jsonl'; }, async refreshUsage() {},
   });
-  return {panel,old,calls,clipboardWrites};
+  return {panel,old,calls,clipboardWrites,markdownCalls};
 }
 test('new session resets Pi and chat while preserving window geometry and prior history', async () => {
   const {panel,old,calls}=sessionPanel();await panel.newSession();
@@ -110,16 +114,23 @@ test('chat forwards ordinary user text once without selecting skills or asking f
  await panel.send();assert.deepEqual(sent,['  只回复收到\n']);assert.equal(panel.messages.at(-1).text,'收到');
 });
 test('each message exposes a copy button that copies the live message body without its receipt',async()=>{
- const {panel,clipboardWrites}=sessionPanel();
+ const {panel,clipboardWrites,markdownCalls}=sessionPanel();
  panel.el=(tag,className='',parent,text)=>{
   const el={tag,className,textContent:text??'',children:[],events:{},attributes:{},addEventListener(name,fn){this.events[name]=fn},setAttribute(name,value){this.attributes[name]=value}};
+  el.replaceChildren=(...nodes)=>{el.children=nodes;el.textContent=nodes.map(n=>n.textContent??'').join('')};
+  el.insertBefore=(child,before)=>{el.children=el.children.filter(n=>n!==child);el.children.splice(el.children.indexOf(before),0,child)};
+  Object.defineProperty(el,'childNodes',{get:()=>[{textContent:el.textContent}]});
+  panel.doc={createElement:()=>panel.el('div')};
   parent?.children?.push(el);return el;
  };
- const rendered=panel.renderMessage({role:'assistant',text:'原始回复\n第二行',receipt:'✓ 已导入'});
+ const rendered=panel.renderMessage({role:'assistant',text:'原始回复\n第二行',receipt:'✓ 已导入',progress:[{title:'bash',state:'done',args:'pwd',text:'/vault'}]});
  const copy=rendered.row.children.find(el=>el.className.includes('edpi-copy'));
  assert.ok(copy,'message must have its own copy control');
- rendered.text.textContent='流式更新后的回复\n第二行';await copy.events.click();
+ assert.ok(rendered.row.children.findIndex(el=>el.className==='edpi-progress')<rendered.row.children.indexOf(rendered.text));
+ await rendered.renderText('流式更新后的回复\n第二行');await copy.events.click();
  assert.deepEqual(clipboardWrites,['流式更新后的回复\n第二行']);assert.equal(copy.attributes['aria-label'],'已复制');
+ assert.equal(markdownCalls.at(-1).markdown,'流式更新后的回复\n第二行');assert.equal(markdownCalls.at(-1).path,'canvas');
+ panel.clearMessageRenders();assert.ok(markdownCalls.at(-1).component.unloaded);
  copy.events.pointerleave();assert.equal(copy.attributes['aria-label'],'复制消息');
 });
 test('new sessions apply the last manually selected model before its supported thinking level',async()=>{
@@ -151,4 +162,12 @@ test('custom canvas prompt persists without reconnecting an active panel',async(
  const s=await setup();assert.match(s.plugin.settings.systemPrompt,/Excalidraw/);
  await s.row('System prompt').control.change('My {{canvasPath}}');assert.equal(s.plugin.saved.settings.systemPrompt,'My {{canvasPath}}');assert.equal(s.count(),0);
  await s.row('默认提示词').control.click();assert.match(s.plugin.saved.settings.systemPrompt,/Obsidian/);assert.equal(s.count(),0);
+});
+
+test('old default canvas prompt migrates while custom prompts remain unchanged',async()=>{
+ const current=(await setup()).plugin.settings.systemPrompt;
+ const old=current.replace('用户明确指定其他画布时', '此工作界面是 Obsidian Excalidraw；不要把它识别为 tldraw。用户明确指定其他画布时');
+ assert.ok(!current.includes('tldraw'));
+ assert.equal((await setup({settings:{systemPrompt:old}})).plugin.settings.systemPrompt,current);
+ assert.equal((await setup({settings:{systemPrompt:'custom tldraw instructions'}})).plugin.settings.systemPrompt,'custom tldraw instructions');
 });
