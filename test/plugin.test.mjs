@@ -69,7 +69,7 @@ function sessionPanel(result = {}) {
     client: { closed: false, async request(type) { calls.push(type); return result; } },
     plugin: { settings: {piEnabled:true}, data: {sessions:{canvas:old}}, async persist() {} },
     status:{textContent:''}, history:{replaceChildren(){}}, input:{value:'draft',focus(){}},
-    setBusy() {}, updateUsage() {}, el() {},
+    setBusy() {}, updateUsage() {}, el() {}, renderConversation() {}, renderSessionList() {},
     async refreshConfiguration() { this.session.sessionFile='new.jsonl'; }, async refreshUsage() {},
   });
   return {panel,old,calls};
@@ -86,4 +86,15 @@ test('canceled native new-session operation leaves existing chat intact', async 
 });
 test('does not start a new session while a drawing or configuration is running', async () => {
   const {panel,calls}=sessionPanel();panel.busy=true;await panel.newSession();panel.busy=false;panel.configuring=true;await panel.newSession();assert.equal(calls.length,0);
+});
+test('switching history resumes the native Pi session and swaps saved transcripts without losing the active one',async()=>{
+ const {panel,old,calls}=sessionPanel();const target={sessionFile:'archived.jsonl',messages:[{role:'user',text:'previous discussion'}],lastResult:{ids:['saved']}};
+ old.previousSessions=[target];panel.sessionList={hidden:false};panel.renderMessage=()=>{};
+ await panel.switchSession(0);
+ assert.deepEqual(calls,['switch_session']);assert.equal(panel.messages,target.messages);assert.equal(panel.session.previousSessions.length,1);
+ assert.equal(panel.session.previousSessions[0].sessionFile,'old.jsonl');assert.deepEqual(panel.session.previousSessions[0].messages,old.messages);
+ assert.deepEqual(panel.session.window,old.window);assert.equal(panel.plugin.data.sessions.canvas,panel.session);assert.equal(panel.input.value,'');
+});
+test('failed or canceled history switching preserves the current native-session record',async()=>{
+ const {panel,old}=sessionPanel({cancelled:true});old.previousSessions=[{sessionFile:'archive',messages:[]}];await panel.switchSession(0);assert.equal(panel.session,old);assert.equal(panel.messages,old.messages);
 });

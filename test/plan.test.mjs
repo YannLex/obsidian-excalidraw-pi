@@ -41,3 +41,6 @@ test('validates node labels, update coordinates and JSON structure',()=>{
  p={kind:'drawing',updates:[{id:'a',label:'x',x:2,y:3,fill:'#fff',stroke:'#333'}]};assert.equal(parsePlan(JSON.stringify(p),[{id:'a'}]).updates[0].y,3);
  assert.equal(contextUsage({contextUsage:{tokens:500000,contextWindow:200000}}).percent,100);
 });
+test('accepts a native Excalidraw skill draft as a scene delivery',()=>{
+ const p=parsePlan('{"kind":"scene","message":"按本地 Skill 设计","scenePath":"/drafts/graph.excalidraw"}');assert.equal(p.kind,'scene');assert.equal(p.scenePath,'/drafts/graph.excalidraw');
+});

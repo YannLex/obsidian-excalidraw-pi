@@ -57,10 +57,12 @@ test('rejects a concurrent prompt, handles non-starting commands and sends abort
  s.emit({type:'response',id:s.writes[0].id,success:true,data:{disposition:'handled'}});await assert.rejects(p,/未启动/);
  const abort=s.client.abort();s.emit({type:'response',id:s.writes.at(-1).id,success:true});await abort;s.client.dispose();await s.client.abort();
 });
-test('launches with drawing-only isolation and native session restoration',()=>{
+test('loads native Pi skills and tools, appending the canvas bridge instructions',()=>{
  let launch;const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.kill=()=>{};
  const client=new PiClient({command:'/bin/pi',cwd:'/vault',sessionFile:'/session.jsonl',systemPrompt:'draw',spawn:(...args)=>{launch=args;return child}});client.start();client.start();
- for(const flag of ['--no-tools','--no-mcp','--no-extensions','--no-context-files'])assert.ok(launch[1].includes(flag));assert.ok(launch[1].includes('/session.jsonl'));assert.ok(launch[1].includes('draw'));client.dispose();
+ assert.ok(!launch[1].includes('--no-skills'));assert.ok(!launch[1].includes('--no-tools'));assert.ok(!launch[1].includes('--system-prompt'));
+ assert.ok(launch[1].includes('--append-system-prompt'));assert.ok(launch[1].includes('read,bash,edit,write'));
+ for(const flag of ['--no-mcp','--no-extensions'])assert.ok(launch[1].includes(flag));assert.ok(launch[1].includes('/session.jsonl'));assert.ok(launch[1].includes('draw'));client.dispose();
 });
 test('process exit and prompt command errors reject the active turn',async()=>{
  let s=setup();let p=s.client.prompt('draw');s.child.emit('exit',1,null);await assert.rejects(p,/关闭/);s.client.dispose();
