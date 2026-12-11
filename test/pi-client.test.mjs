@@ -2,14 +2,22 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough,Writable} from 'node:stream';
+import {homedir} from 'node:os';
+import {join,delimiter} from 'node:path';
 import {PiClient} from '../src/pi-client.mjs';
 
 function setup(){
   const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>child.emit('exit',0);
   const writes=[];child.stdin=new Writable({write(chunk,enc,cb){writes.push(JSON.parse(chunk));cb();}});
-  const client=new PiClient({command:'pi',cwd:'/vault',spawn:()=>child,timeout:30});client.start();
-  return {client,child,writes,emit:obj=>child.stdout.write(JSON.stringify(obj)+'\n')};
+  let launch;
+  const client=new PiClient({command:'pi',cwd:'/vault',spawn:(...args)=>{launch=args;return child},timeout:30});client.start();
+  return {client,child,writes,launch,emit:obj=>child.stdout.write(JSON.stringify(obj)+'\n')};
 }
+test('GUI app launch finds user-installed Node without a login shell',()=>{
+ const old=process.env.PATH;let s;
+ try{process.env.PATH='/usr/bin:/bin';s=setup();assert.ok(s.launch[2].env.PATH.split(delimiter).includes(join(homedir(),'.local','bin')));assert.equal(s.launch[2].shell,false);}
+ finally{process.env.PATH=old;s?.client.dispose();}
+});
 test('correlates out-of-order RPC responses by ID',async()=>{
   const {client,writes,emit}=setup();const a=client.request('get_state'),b=client.request('get_session_stats');
   emit({type:'response',id:writes[1].id,success:true,data:2});emit({type:'response',id:writes[0].id,success:true,data:1});
