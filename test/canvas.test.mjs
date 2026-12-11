@@ -4,7 +4,7 @@ import {applyPlan,captureCanvas} from '../src/canvas.mjs';
 
 function setup(){
  const existing=[{id:'old',type:'rectangle',x:100,y:100,width:200,height:80,version:1}];let scene=[...existing],saved=false,commits=0;
- const view={file:{path:'a.excalidraw.md'},getViewType:()=> 'excalidraw',excalidrawAPI:{getSceneElements:()=>scene,getAppState:()=>({selectedElementIds:{}})},async save(){saved=true;}};
+ const view={file:{path:'a.excalidraw.md'},containerEl:{ownerDocument:{defaultView:{ExcalidrawLib:{restoreElements:es=>es}}}},getViewType:()=> 'excalidraw',excalidrawAPI:{getSceneElements:()=>scene,getAppState:()=>({selectedElementIds:{}})},async save(){saved=true;}};
  const app={workspace:{getLeavesOfType:()=>[{view}]}};
  let seq=0;const ea={elementsDict:{},style:{},setView(){},setStyle(s){Object.assign(this.style,s);},addText(x,y,text,options){const id='new'+(++seq);this.elementsDict[id]={id,type:options?.box||'text',x,y,width:200,height:80,text};return id;},connectObjects(a,side,b){const id='edge'+(++seq);this.elementsDict[id]={id,type:'arrow',from:a,to:b};return id;},copyViewElementsToEAforEditing(es){for(const e of es)this.elementsDict[e.id]={...e};},getElement(id){return this.elementsDict[id];},getElements(){return Object.values(this.elementsDict);},async addElementsToView(){commits++;scene=scene.filter(e=>!this.elementsDict[e.id]).concat(Object.values(this.elementsDict));return true;},viewZoomToElements(){},destroy(){}};
  return {view,app,ea,existing,get scene(){return scene},get saved(){return saved},get commits(){return commits}};
@@ -50,6 +50,7 @@ test('does not overwrite bound text changed while the model was working',async()
 });
 test('writes full native skill scene with typography, lines and style intact',async()=>{
  const s=setup(),snapshot=captureCanvas(s.view);
+ const commit=s.ea.addElementsToView.bind(s.ea);s.ea.addElementsToView=(...args)=>{assert.equal(args[3],false,'must not normalize pre-existing scene elements');return commit(...args)};
  const native={kind:'scene',nodes:[],edges:[],updates:[],elements:[{id:'heading',type:'text',text:'Skill 标题',x:0,y:0,width:200,height:40,fontSize:32,fontFamily:3,roughness:0,strokeColor:'#1e40af'},{id:'line',type:'line',x:0,y:80,width:300,height:0,points:[[0,0],[300,0]],roughness:0}]};
  const result=await applyPlan({app:s.app,view:s.view,snapshot,plan:native,createEA:()=>s.ea});
  assert.equal(s.commits,1);assert.equal(result.ids.length,2);const title=s.scene.find(e=>e.text==='Skill 标题');assert.equal(title.fontSize,32);assert.equal(title.roughness,0);assert.equal(title.strokeColor,'#1e40af');assert.ok(s.scene.some(e=>e.type==='line'));
