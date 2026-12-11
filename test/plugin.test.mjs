@@ -65,7 +65,7 @@ function sessionPanel(result = {}) {
   const clipboardWrites=[];
   class Component { load() {} unload() { this.unloaded=true; } }
   const markdownCalls=[];
-  const MarkdownRenderer={async render(app,markdown,el,path,component){markdownCalls.push({markdown,path,component});el.textContent='rendered:'+markdown;}};
+  const MarkdownRenderer={async render(app,markdown,el,path,component){markdownCalls.push({markdown,path,component});if(result.markdownRender)await result.markdownRender(markdown);el.textContent='rendered:'+markdown;}};
   runInNewContext(panelSource, { module, exports: module.exports, require: s => s === 'obsidian' ? { setIcon() {}, Component, MarkdownRenderer } : s === 'electron' ? {clipboard:{writeText(text){clipboardWrites.push(text)}}} : require(s), process, console, setTimeout, clearTimeout });
   const panel = Object.create(module.exports.ChatPanel.prototype);
   const old = { messages: [{ role: 'user', text: 'old conversation' }], sessionFile: 'old.jsonl', window: {x:20,y:30,width:380,height:440}, lastResult: {ids:['old-drawing']} };
@@ -106,15 +106,14 @@ test('failed or canceled history switching preserves the current native-session 
 });
 test('chat forwards ordinary user text once without selecting skills or asking for JSON',async()=>{
  const {panel}=sessionPanel();const sent=[];panel.input.value='  只回复收到\n';panel.configuring=false;panel.busy=false;
- panel.history={querySelector(){return null}};panel.renderMessage=()=>({text:{textContent:''},row:{classList:{add(){}}}});
+ panel.history={querySelector(){return null}};panel.renderMessage=()=>({renderText:async()=>{},text:{textContent:''},row:{classList:{add(){}}}});
  panel.plugin.app={workspace:{getLeavesOfType:()=>[{view:panel.view}]}};
  panel.view={file:{path:'canvas'},getViewType:()=> 'excalidraw',excalidrawAPI:{getSceneElements:()=>[],getAppState:()=>({selectedElementIds:{}})}};
  panel.connect=async()=>{};panel.client.prompt=async message=>{sent.push(message);return '收到'};panel.client.toolEvents=[];
  panel.importOutput=async()=>null;panel.plugin.persist=async()=>{};
  await panel.send();assert.deepEqual(sent,['  只回复收到\n']);assert.equal(panel.messages.at(-1).text,'收到');
 });
-test('each message exposes a copy button that copies the live message body without its receipt',async()=>{
- const {panel,clipboardWrites,markdownCalls}=sessionPanel();
+function messageElements(panel) {
  panel.el=(tag,className='',parent,text)=>{
   const el={tag,className,textContent:text??'',children:[],events:{},attributes:{},addEventListener(name,fn){this.events[name]=fn},setAttribute(name,value){this.attributes[name]=value}};
   el.replaceChildren=(...nodes)=>{el.children=nodes;el.textContent=nodes.map(n=>n.textContent??'').join('')};
@@ -123,6 +122,10 @@ test('each message exposes a copy button that copies the live message body witho
   panel.doc={createElement:()=>panel.el('div')};
   parent?.children?.push(el);return el;
  };
+}
+test('each message exposes a copy button that copies the live message body without its receipt',async()=>{
+ const {panel,clipboardWrites,markdownCalls}=sessionPanel();
+ messageElements(panel);
  const rendered=panel.renderMessage({role:'assistant',text:'原始回复\n第二行',receipt:'✓ 已导入',progress:[{title:'bash',state:'done',args:'pwd',text:'/vault'}]});
  const copy=rendered.row.children.find(el=>el.className.includes('edpi-copy'));
  assert.ok(copy,'message must have its own copy control');
@@ -170,4 +173,20 @@ test('old default canvas prompt migrates while custom prompts remain unchanged',
  assert.ok(!current.includes('tldraw'));
  assert.equal((await setup({settings:{systemPrompt:old}})).plugin.settings.systemPrompt,current);
  assert.equal((await setup({settings:{systemPrompt:'custom tldraw instructions'}})).plugin.settings.systemPrompt,'custom tldraw instructions');
+});
+
+test('late Markdown renders cannot overwrite newer text or survive history cleanup',async()=>{
+ const waits=new Map();const {panel,markdownCalls}=sessionPanel({markdownRender:source=>new Promise(resolve=>waits.set(source,resolve))});messageElements(panel);
+ const rendered=panel.renderMessage({role:'assistant',text:'first'});
+ const latest=rendered.renderText('second');waits.get('second')();await latest;
+ assert.equal(rendered.text.textContent,'rendered:second');waits.get('first')();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(rendered.text.textContent,'rendered:second');assert.equal(markdownCalls[0].component.unloaded,true);
+ const pending=rendered.renderText('third');panel.clearMessageRenders();waits.get('third')();await pending;
+ assert.equal(rendered.text.textContent,'rendered:second');assert.equal(markdownCalls.at(-1).component.unloaded,true);
+});
+test('streaming Markdown updates retain the latest source and final text cancels scheduled rendering',async()=>{
+ const {panel,markdownCalls}=sessionPanel();messageElements(panel);const message={role:'assistant',text:''};const rendered=panel.renderMessage(message);
+ await rendered.renderText('**partial',true);await rendered.renderText('**partial**',true);
+ assert.equal(message.text,'**partial**');await new Promise(resolve=>setTimeout(resolve,100));assert.equal(markdownCalls.at(-1).markdown,'**partial**');
+ await rendered.renderText('stale',true);await rendered.renderText('final');await new Promise(resolve=>setTimeout(resolve,100));assert.equal(markdownCalls.at(-1).markdown,'final');panel.clearMessageRenders();
 });

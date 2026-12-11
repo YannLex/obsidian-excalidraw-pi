@@ -11,6 +11,8 @@ export default class ExcalidrawPiAssistant extends Plugin {
     this.data = { settings: { transparency: 12, piEnabled: true, piCommand: existsSync(preferred) ? preferred : 'pi', model: '', thinking: '', systemPrompt: DEFAULT_SYSTEM_PROMPT }, sessions: {} };
     const saved = await this.loadData();
     this.data.settings = { ...this.data.settings, ...saved?.settings };
+    const oldDefault = DEFAULT_SYSTEM_PROMPT.replace('用户明确指定其他画布时', '此工作界面是 Obsidian Excalidraw；不要把它识别为 tldraw。用户明确指定其他画布时');
+    if (this.data.settings.systemPrompt === oldDefault) this.data.settings.systemPrompt = DEFAULT_SYSTEM_PROMPT;
     this.data.sessions = saved?.sessions ?? {};
     this.panels = new Map();
     this.saveQueue = Promise.resolve();

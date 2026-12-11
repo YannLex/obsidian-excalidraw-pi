@@ -1,4 +1,4 @@
-import { setIcon } from 'obsidian';
+import { setIcon, MarkdownRenderer, Component } from 'obsidian';
 import { clipboard } from 'electron';
 import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -200,6 +200,7 @@ export class ChatPanel {
     if (this.sessionList) this.sessionList.hidden = true;
     this.historyButton?.setAttribute('aria-expanded', 'false');
     this.history.hidden = false;
+    this.clearMessageRenders();
     this.history.replaceChildren();
     for (const message of this.messages) this.renderMessage(message);
     if (!this.messages.length) this.el('p', 'edpi-welcome', this.history, '直接与本机 Pi 对话。它生成的绘图文件会连接到当前画布。');
@@ -373,12 +374,52 @@ export class ChatPanel {
     this.usageButton.title = description;
     this.usageDetails.textContent = description;
   }
+  clearMessageRenders() {
+    for (const cleanup of this.messageCleanups ?? []) cleanup();
+    this.messageCleanups?.clear();
+  }
   renderMessage(message) {
     const row = this.el('div', 'edpi-message edpi-' + message.role, this.history);
-    const text = this.el('div', 'edpi-message-text', row, message.text);
+    const text = this.el('div', 'edpi-message-text markdown-rendered', row, message.text);
+    let component, timer, revision = 0, disposed = false;
+    const pending = new Set();
+    const renderText = async (value, streaming = false) => {
+      message.text = value;
+      const current = ++revision;
+      if (disposed) return;
+      if (streaming) {
+        if (!timer) timer = setTimeout(() => { timer = null; void renderText(message.text); }, 80);
+        return;
+      }
+      clearTimeout(timer);
+      timer = null;
+      const next = new Component();
+      next.load();
+      pending.add(next);
+      const container = this.doc.createElement('div');
+      try {
+        await MarkdownRenderer.render(this.plugin.app, value, container, this.path, next);
+        if (disposed || current !== revision) { next.unload(); return; }
+        component?.unload();
+        component = next;
+        text.replaceChildren(...container.childNodes);
+      } catch {
+        next.unload();
+        if (!disposed && current === revision) { component?.unload(); component = null; text.textContent = value; }
+      } finally { pending.delete(next); }
+    };
+    this.messageCleanups ??= new Set();
+    this.messageCleanups.add(() => {
+      disposed = true;
+      ++revision;
+      clearTimeout(timer);
+      component?.unload();
+      for (const active of pending) active.unload();
+    });
+    void renderText(message.text ?? '');
     const copy = this.button(row, '', async () => {
       try {
-        await clipboard.writeText(text.textContent ?? '');
+        await clipboard.writeText(message.text ?? '');
         setIcon(copy, 'check');
         copy.setAttribute('aria-label', '已复制');
         copy.title = '已复制';
@@ -403,6 +444,7 @@ export class ChatPanel {
       if (!message.progress?.length) return;
       if (!progress) {
         progress = this.el('details', 'edpi-progress', row);
+        row.insertBefore(progress, text);
         summary = this.el('summary', '', progress);
         progress.open = running;
       }
@@ -420,7 +462,7 @@ export class ChatPanel {
       }
     };
     renderProgress();
-    return { row, text, renderProgress };
+    return { row, text, renderText, renderProgress };
   }
   async send() {
     const message = this.input.value;
@@ -442,7 +484,7 @@ export class ChatPanel {
       this.status.textContent = 'Pi 正在思考…';
       let streamed = '';
       const raw = await this.client.prompt(message, delta => {
-        if (!this.destroyed) { streamed += delta; rendered.text.textContent = streamed; this.history.scrollTop = this.history.scrollHeight; }
+        if (!this.destroyed) { streamed += delta; rendered.renderText(streamed, true); this.history.scrollTop = this.history.scrollHeight; }
       }, event => {
         if (this.destroyed) return;
         updateProgress(answer.progress, event);
@@ -450,7 +492,7 @@ export class ChatPanel {
       });
       if (this.destroyed || this.cancelled) throw Error('已取消');
       answer.text = raw;
-      rendered.text.textContent = raw;
+      await rendered.renderText(raw);
       this.status.textContent = 'Pi 已回复';
       let result;
       try { result = await this.importOutput(raw, snapshot, startedAt); }
@@ -467,7 +509,7 @@ export class ChatPanel {
       const text = this.cancelled ? '已取消。' : 'Pi 请求失败：' + error.message;
       if (answer?.progress) finishProgress(answer.progress, true);
       this.status.textContent = this.cancelled ? '已停止' : '请求失败';
-      if (rendered) { answer.text = text; rendered.text.textContent = text; rendered.row.classList.add('edpi-error'); }
+      if (rendered) { answer.text = text; await rendered.renderText(text); rendered.row.classList.add('edpi-error'); }
       else { answer = { role: 'assistant', text }; this.renderMessage(answer); }
     } finally {
       if (!this.destroyed) {
@@ -534,6 +576,7 @@ export class ChatPanel {
   }
   dispose() {
     this.destroyed = true;
+    this.clearMessageRenders();
     this.gestureCleanup?.();
     this.windowObserver?.disconnect();
     this.client?.dispose();
