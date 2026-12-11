@@ -76,7 +76,9 @@ export async function applyPlan({ app, view, snapshot, plan, createEA }) {
     const readback = view.excalidrawAPI.getSceneElements().filter(e => !e.isDeleted);
     if (!ids.every(id => readback.some(e => e.id === id))) throw Error('写入后的画布回读校验失败');
     const added = readback.filter(e => ids.includes(e.id));
-    try { ea.viewZoomToElements(true, added); } catch { /* The diagram is saved even if the viewport was detached. */ }
+    if (plan.nodes.length || plan.edges.length) {
+      try { ea.viewZoomToElements(true, added); } catch { /* Saving does not depend on viewport focus. */ }
+    }
     return { ids, path: snapshot.path, nodes: plan.nodes.length, edges: plan.edges.length, updates: plan.updates.length };
   } finally { ea.destroy(); }
 }

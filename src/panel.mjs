@@ -130,7 +130,7 @@ export class ChatPanel {
       if (this.destroyed || this.client !== client) return;
       this.models = catalog.models ?? [];
       this.model.replaceChildren();
-      for (const m of this.models) this.option(this.model, m.provider + '/' + m.id, `${m.name ?? m.id} · ${m.provider}`);
+      for (const m of this.models) this.option(this.model, m.provider + '/' + m.id, m.name ?? m.id);
       const preferred = this.plugin.settings.model;
       if (preferred && this.models.some(m => m.provider + '/' + m.id === preferred)) {
         const m = this.models.find(m => m.provider + '/' + m.id === preferred);
@@ -157,8 +157,9 @@ export class ChatPanel {
     if (state.model) this.model.value = state.model.provider + '/' + state.model.id;
     this.model.title = this.model.value;
     this.thinking.replaceChildren();
-    for (const level of supported.levels ?? ['off']) this.option(this.thinking, level, 'Thinking · ' + level);
+    for (const level of supported.levels ?? ['off']) this.option(this.thinking, level, level);
     this.thinking.value = state.thinkingLevel ?? 'off';
+    this.thinking.title = 'Thinking level · ' + this.thinking.value;
     if (state.sessionFile) this.session.sessionFile = state.sessionFile;
     await this.plugin.persist();
   }
