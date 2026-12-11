@@ -2,9 +2,9 @@
 
 A floating local-Pi chat panel inside an Obsidian Excalidraw canvas. Keep the canvas large while asking Pi to create or change editable diagrams.
 
-**Beta 0.5.3 · Desktop only · MIT**
+**Beta 0.5.4 · Desktop only · MIT**
 
-[Download the Beta](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.3) · [Installation / 安装说明](INSTALL.md) · [Report an issue](https://github.com/YannLex/obsidian-excalidraw-pi/issues)
+[Download the Beta](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.4) · [Installation / 安装说明](INSTALL.md) · [Report an issue](https://github.com/YannLex/obsidian-excalidraw-pi/issues)
 
 This Beta is distributed through GitHub Releases. It is not listed in Obsidian's Community Plugins directory yet.
 
@@ -29,7 +29,7 @@ This Beta has been tested on macOS. Windows and Linux have not been tested. Mobi
 
 ## Quick installation
 
-1. Download **`excalidraw-pi-assistant-0.5.3-beta.zip`** from the [Release](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.3). Do not use GitHub's automatically generated “Source code” archive for installation.
+1. Download **`excalidraw-pi-assistant-0.5.4-beta.zip`** from the [Release](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.4). Do not use GitHub's automatically generated “Source code” archive for installation.
 2. Extract it and copy the `excalidraw-pi-assistant` folder into `<Vault>/.obsidian/plugins/`.
 3. Restart Obsidian. In **Settings → Community plugins**, enable **Excalidraw Pi Assistant**.
 4. Open an Excalidraw drawing. If Pi cannot connect, set its executable path in this plugin's settings and choose **重新连接** (Reconnect).
@@ -60,13 +60,22 @@ Pi runs with your user's permissions and can execute tools and change files acco
 
 ```sh
 npm ci
-npm test
-npm run build
+npm run check
 ```
 
 Build output is in `dist/`. Install the three output files into a test Vault as described in [INSTALL.md](INSTALL.md). Build-time dependencies are not required to install the Release package.
 
 `install.mjs` and `verify.mjs` are maintainer helpers that use the Obsidian CLI against a running Vault; they are not required for end-user installation. The latter checks an existing drawing acceptance fixture rather than a clean Vault.
+
+## Maintainer release workflow
+
+Run `npm run setup:maintainer` once in the maintainer checkout. This sets the local YannLex identity and enables commit/push hooks that reject the wrong author or committer and run validation before pushes. Hooks are local safeguards; GitHub Actions independently validates builds and releases.
+
+For a release, update the version in `manifest.json`, `package.json`, both root entries in `package-lock.json`, and the download links in this README and INSTALL.md. Commit as YannLex and push main, wait for the **Validate plugin** workflow, then run `npm run release`.
+
+The release command checks identity, the active GitHub account, a clean main branch, matching versions, and the remote source before pushing the exact numeric version tag. The **Publish plugin** workflow tests and builds from that tag, packages a ZIP containing only plugin files and documentation, generates provenance attestations, stages all release assets in a draft, and publishes an ordinary release. It then downloads the published runtime files and compares them with the build. Do not mark marketplace releases as GitHub Pre-releases; “Beta” can remain in user-facing descriptions.
+
+After a release, use **Check for new releases** in the Obsidian directory, wait for its review to complete, and resolve any errors before selecting **Publish**. The directory may impose a refresh cooldown. Extra ZIP/checksum assets are for manual installation; Obsidian downloads the individual runtime files.
 
 ## Feedback and license
 

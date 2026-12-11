@@ -1,0 +1,48 @@
+name: Publish plugin
+on:
+  push:
+    tags: ['[0-9]*']
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.actor == 'YannLex'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Confirm release source matches the directory's manifest
+        run: npm run check:release -- --remote
+      - run: npm run package:release
+      - name: Attest built release assets
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/main.js
+            dist/manifest.json
+            dist/styles.css
+            dist/*.zip
+      - name: Stage complete release
+        run: |
+          gh release create "$RELEASE_TAG" dist/main.js dist/manifest.json dist/styles.css dist/*.zip dist/SHA256SUMS.txt --verify-tag --draft --title "$RELEASE_TAG — Excalidraw Pi Assistant" --generate-notes
+      - name: Publish ordinary release for the Obsidian directory
+        run: gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest
+      - name: Verify published files and release state
+        run: npm run check:release -- --published

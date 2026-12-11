@@ -12,7 +12,7 @@ Pi, its model access, tools, extensions, and Skills remain yours to configure. T
 
 ### 2. Install the Beta ZIP
 
-Download **[excalidraw-pi-assistant-0.5.3-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.3/excalidraw-pi-assistant-0.5.3-beta.zip)**.
+Download **[excalidraw-pi-assistant-0.5.4-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.4/excalidraw-pi-assistant-0.5.4-beta.zip)**.
 
 Extract the ZIP. Copy its `excalidraw-pi-assistant` folder to the `plugins` folder inside your Vault's configuration directory. For the default configuration directory, the result must be:
 
@@ -80,7 +80,7 @@ This Beta has been tested on macOS. Windows and Linux are unverified; mobile is 
 
 ### 安装插件包
 
-1. 下载 Release 中的 **[excalidraw-pi-assistant-0.5.3-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.3/excalidraw-pi-assistant-0.5.3-beta.zip)**，不要下载 GitHub 自动生成的 Source code 压缩包。
+1. 下载 Release 中的 **[excalidraw-pi-assistant-0.5.4-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.4/excalidraw-pi-assistant-0.5.4-beta.zip)**，不要下载 GitHub 自动生成的 Source code 压缩包。
 2. 解压后，把 `excalidraw-pi-assistant` 文件夹复制到 `<Vault>/.obsidian/plugins/`。文件夹内应直接包含 `main.js`、`manifest.json`、`styles.css`，不要多套一层目录。使用自定义配置目录时，相应替换 `.obsidian`。
 3. 重启 Obsidian，在“设置 → 社区插件 → 已安装插件”中启用 **Excalidraw Pi Assistant**。
 4. 打开 Excalidraw 画布，聊天窗口会显示在画布内。

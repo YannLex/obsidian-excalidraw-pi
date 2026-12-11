@@ -1,0 +1,13 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+const run = (command, args) => execFileSync(command, args, { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] }).trim();
+run('node', ['scripts/check-identity.mjs']);
+if (run('git', ['status', '--porcelain'])) throw Error('Commit all release changes before creating a tag.');
+if (run('git', ['branch', '--show-current']) !== 'main') throw Error('Create releases from main.');
+if (run('gh', ['api', 'user', '--jq', '.login']) !== 'YannLex') throw Error('Publish with the YannLex GitHub account.');
+const version = JSON.parse(readFileSync('manifest.json', 'utf8')).version;
+execFileSync('npm', ['run', 'check'], { stdio: 'inherit', env: { ...process.env, RELEASE_TAG: version } });
+run('node', ['scripts/check-release.mjs', '--remote']);
+run('git', ['tag', '-a', version, '-m', `Excalidraw Pi Assistant ${version}`]);
+console.log(run('git', ['push', 'origin', 'refs/tags/' + version]));
+console.log('Tag pushed. GitHub Actions will build, attest, publish, and verify the release.');

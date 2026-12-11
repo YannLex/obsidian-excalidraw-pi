@@ -1,6 +1,6 @@
 {
   "name": "obsidian-excalidraw-pi",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "license": "MIT",
   "repository": "github:YannLex/obsidian-excalidraw-pi",
@@ -9,7 +9,14 @@
     "build": "node build.mjs",
     "test": "node --test --experimental-test-coverage --test-coverage-include='src/**' test/*.test.mjs",
     "install:obsidian": "node install.mjs",
-    "verify:installed": "node verify.mjs"
+    "verify:installed": "node verify.mjs",
+    "check:release": "node scripts/check-release.mjs",
+    "check": "npm test && npm run build && npm run check:release",
+    "package:release": "npm run build && npm run check:release && python3 scripts/package-release.py",
+    "setup:maintainer": "git config --local user.name YannLex && git config --local user.email 3049310+YannLex@users.noreply.github.com && git config --local core.hooksPath .githooks",
+    "release": "node scripts/release.mjs"
   },
-  "devDependencies": { "esbuild": "^0.25.0" }
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
 }
