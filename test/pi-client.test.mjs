@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import {PassThrough,Writable} from 'node:stream';
+import {PiClient} from '../src/pi-client.mjs';
+
+function setup(){
+  const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.kill=()=>child.emit('exit',0);
+  const writes=[];child.stdin=new Writable({write(chunk,enc,cb){writes.push(JSON.parse(chunk));cb();}});
+  const client=new PiClient({command:'pi',cwd:'/vault',spawn:()=>child,timeout:30});client.start();
+  return {client,child,writes,emit:obj=>child.stdout.write(JSON.stringify(obj)+'\n')};
+}
+test('correlates out-of-order RPC responses by ID',async()=>{
+  const {client,writes,emit}=setup();const a=client.request('get_state'),b=client.request('get_session_stats');
+  emit({type:'response',id:writes[1].id,success:true,data:2});emit({type:'response',id:writes[0].id,success:true,data:1});
+  assert.deepEqual(await Promise.all([a,b]),[1,2]);client.dispose();
+});
+test('reads chunked JSONL without splitting Unicode separators',async()=>{
+  const {client,child,writes}=setup();const p=client.request('get_state');const line=JSON.stringify({type:'response',id:writes[0].id,success:true,data:'甲\u2028乙'})+'\r\n';
+  child.stdout.write(line.slice(0,10));child.stdout.write(line.slice(10));assert.equal(await p,'甲\u2028乙');client.dispose();
+});
+test('waits for agent_settled after authoritative assistant message',async()=>{
+  const {client,writes,emit}=setup();const deltas=[];const p=client.prompt('draw',d=>deltas.push(d));
+  emit({type:'response',id:writes[0].id,success:true,data:{disposition:'started'}});
+  emit({type:'message_update',assistantMessageEvent:{type:'text_delta',delta:'partial'}});
+  emit({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'final'}]}});
+  emit({type:'agent_end'});let ended=false;p.then(()=>ended=true);await Promise.resolve();assert.equal(ended,false);
+  emit({type:'agent_settled',aborted:false});assert.equal(await p,'final');assert.deepEqual(deltas,['partial']);client.dispose();
+});
+test('rejects command failures, timeouts, process errors and empty replies',async()=>{
+  let s=setup();let p=s.client.request('bad');s.emit({type:'response',id:s.writes[0].id,success:false,error:'bad command'});await assert.rejects(p,/bad command/);s.client.dispose();
+  s=setup();await assert.rejects(s.client.request('late'),/超时/);s.client.dispose();
+  s=setup();p=s.client.request('get_state');s.child.emit('error',new Error('ENOENT'));await assert.rejects(p,/ENOENT/);s.client.dispose();
+  s=setup();p=s.client.prompt('draw');s.emit({type:'response',id:s.writes[0].id,success:true,data:{disposition:'started'}});s.emit({type:'agent_settled'});await assert.rejects(p,/回复/);s.client.dispose();
+});
+test('rejects provider errors and aborted runs rather than accepting streamed prose',async()=>{
+  const s=setup();let p=s.client.prompt('draw');s.emit({type:'response',id:s.writes[0].id,success:true,data:{disposition:'started'}});s.emit({type:'message_end',message:{role:'assistant',stopReason:'error',errorMessage:'quota'}});s.emit({type:'agent_settled'});await assert.rejects(p,/quota/);
+  p=s.client.prompt('again');s.emit({type:'response',id:s.writes.at(-1).id,success:true,data:{disposition:'started'}});s.emit({type:'agent_settled',aborted:true});await assert.rejects(p,/取消/);s.client.dispose();
+});
+test('cancellation and disposal reject pending work',async()=>{
+  const s=setup();const p=s.client.prompt('draw');const rejection=assert.rejects(p,/关闭/);s.client.dispose();await rejection;
+  assert.throws(()=>s.client.request('get_state'),/关闭/);
+});
