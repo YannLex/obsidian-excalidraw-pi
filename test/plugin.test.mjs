@@ -6,9 +6,9 @@ import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 const require = createRequire(import.meta.url);
 await mkdir(new URL('../artifacts/', import.meta.url), { recursive: true });
-await build({ entryPoints: [new URL('../src/main.mjs', import.meta.url).pathname], bundle: true, platform: 'node', target: 'node18', format: 'cjs', external: ['obsidian'], outfile: new URL('../artifacts/test-plugin.cjs', import.meta.url).pathname });
+await build({ entryPoints: [new URL('../src/main.mjs', import.meta.url).pathname], bundle: true, platform: 'node', target: 'node18', format: 'cjs', external: ['obsidian', 'electron'], outfile: new URL('../artifacts/test-plugin.cjs', import.meta.url).pathname });
 const source = await readFile(new URL('../artifacts/test-plugin.cjs', import.meta.url), 'utf8');
-await build({ entryPoints: [new URL('../src/panel.mjs', import.meta.url).pathname], bundle: true, platform: 'node', target: 'node18', format: 'cjs', external: ['obsidian'], outfile: new URL('../artifacts/test-panel.cjs', import.meta.url).pathname });
+await build({ entryPoints: [new URL('../src/panel.mjs', import.meta.url).pathname], bundle: true, platform: 'node', target: 'node18', format: 'cjs', external: ['obsidian', 'electron'], outfile: new URL('../artifacts/test-panel.cjs', import.meta.url).pathname });
 const panelSource = await readFile(new URL('../artifacts/test-panel.cjs', import.meta.url), 'utf8');
 class Plugin {
   constructor(app) { this.app = app; this.tabs = []; this.commands = []; }
@@ -37,7 +37,7 @@ class Setting {
 async function setup() {
   const module = { exports: {} };
   const obsidian = { Plugin, PluginSettingTab, Setting, Notice: class {}, setIcon() {} };
-  runInNewContext(source, { module, exports: module.exports, require: s => s === 'obsidian' ? obsidian : require(s), process, console, setTimeout, clearTimeout });
+  runInNewContext(source, { module, exports: module.exports, require: s => s === 'obsidian' ? obsidian : s === 'electron' ? {clipboard:{writeText(){}}} : require(s), process, console, setTimeout, clearTimeout });
   const app = { workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [] } };
   const plugin = new module.exports.default(app);
   await plugin.onload();
@@ -108,7 +108,7 @@ test('chat forwards ordinary user text once without selecting skills or asking f
  panel.importOutput=async()=>null;panel.plugin.persist=async()=>{};
  await panel.send();assert.deepEqual(sent,['  只回复收到\n']);assert.equal(panel.messages.at(-1).text,'收到');
 });
-test('each message exposes a copy button that copies the live message body without its receipt',()=>{
+test('each message exposes a copy button that copies the live message body without its receipt',async()=>{
  const {panel,clipboardWrites}=sessionPanel();
  panel.el=(tag,className='',parent,text)=>{
   const el={tag,className,textContent:text??'',children:[],events:{},attributes:{},addEventListener(name,fn){this.events[name]=fn},setAttribute(name,value){this.attributes[name]=value}};
@@ -117,7 +117,7 @@ test('each message exposes a copy button that copies the live message body witho
  const rendered=panel.renderMessage({role:'assistant',text:'原始回复\n第二行',receipt:'✓ 已导入'});
  const copy=rendered.row.children.find(el=>el.className.includes('edpi-copy'));
  assert.ok(copy,'message must have its own copy control');
- rendered.text.textContent='流式更新后的回复\n第二行';copy.events.click();
+ rendered.text.textContent='流式更新后的回复\n第二行';await copy.events.click();
  assert.deepEqual(clipboardWrites,['流式更新后的回复\n第二行']);assert.equal(copy.attributes['aria-label'],'已复制');
  copy.events.pointerleave();assert.equal(copy.attributes['aria-label'],'复制消息');
 });

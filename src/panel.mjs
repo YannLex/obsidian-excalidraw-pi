@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { clipboard } from 'electron';
 import { dirname, relative, resolve, isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -361,6 +362,25 @@ export class ChatPanel {
   renderMessage(message) {
     const row = this.el('div', 'edpi-message edpi-' + message.role, this.history);
     const text = this.el('div', 'edpi-message-text', row, message.text);
+    const copy = this.button(row, '', async () => {
+      try {
+        await clipboard.writeText(text.textContent ?? '');
+        setIcon(copy, 'check');
+        copy.setAttribute('aria-label', '已复制');
+        copy.title = '已复制';
+      } catch {
+        copy.setAttribute('aria-label', '复制失败，请重试');
+        copy.title = '复制失败，请重试';
+      }
+    }, 'edpi-icon edpi-copy');
+    const resetCopy = () => {
+      setIcon(copy, 'copy');
+      copy.setAttribute('aria-label', '复制消息');
+      copy.title = '复制消息';
+    };
+    resetCopy();
+    copy.addEventListener('pointerleave', resetCopy);
+    copy.addEventListener('blur', resetCopy);
     if (message.receipt) this.el('div', 'edpi-receipt', row, message.receipt);
     this.history.scrollTop = this.history.scrollHeight;
     return { row, text };
