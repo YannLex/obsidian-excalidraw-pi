@@ -62,6 +62,9 @@ test('starts the local Pi without prompts, skill selection or capability overrid
  const client=new PiClient({command:'/bin/pi',cwd:'/vault',sessionFile:'/session.jsonl',systemPrompt:'draw',spawn:(...args)=>{launch=args;return child}});client.start();client.start();
  assert.deepEqual(launch[1],['--mode','rpc','--session','/session.jsonl']);client.dispose();
 });
+test('fresh Pi uses its native defaults including native session storage',()=>{
+ const s=setup();assert.deepEqual(s.launch[1],['--mode','rpc']);s.client.dispose();
+});
 test('sends the user message verbatim to native Pi',async()=>{
  const s=setup();const text='按我本地的习惯画图，不添加任何指令。\n保留这行。';const p=s.client.prompt(text);assert.equal(s.writes[0].message,text);
  s.emit({type:'response',id:s.writes[0].id,success:true,data:{disposition:'started'}});s.emit({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'普通回复，无 JSON'}]}});s.emit({type:'agent_settled'});assert.equal(await p,'普通回复，无 JSON');s.client.dispose();
