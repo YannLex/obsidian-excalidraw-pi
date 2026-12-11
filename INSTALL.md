@@ -10,7 +10,11 @@
 
 Pi, its model access, tools, extensions, and Skills remain yours to configure. The plugin does not install or manage them. Use your existing local Pi setup.
 
-### 2. Install the Beta ZIP
+### 2. Install the plugin
+
+Open the [community directory listing](https://community.obsidian.md/plugins/excalidraw-pi-assistant), choose **Add to Obsidian**, and install and enable **Excalidraw Pi Assistant**.
+
+Alternatively, install manually with the Beta ZIP:
 
 Download **[excalidraw-pi-assistant-0.5.4-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.4/excalidraw-pi-assistant-0.5.4-beta.zip)**.
 
@@ -78,7 +82,11 @@ This Beta has been tested on macOS. Windows and Linux are unverified; mobile is 
 2. 按 [Pi 官方说明](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/README.md)安装本地 Pi，并配置好模型及认证。
 3. 在终端启动 `pi`，确认能正常对话。插件直接使用你的本地 Pi，不安装或管理它的 Skills、扩展、模型或账号。
 
-### 安装插件包
+### 安装插件
+
+推荐打开[社区插件目录页面](https://community.obsidian.md/plugins/excalidraw-pi-assistant)，点击 **Add to Obsidian**，在 Obsidian 中安装并启用 **Excalidraw Pi Assistant**。
+
+也可以手动安装 ZIP：
 
 1. 下载 Release 中的 **[excalidraw-pi-assistant-0.5.4-beta.zip](https://github.com/YannLex/obsidian-excalidraw-pi/releases/download/0.5.4/excalidraw-pi-assistant-0.5.4-beta.zip)**，不要下载 GitHub 自动生成的 Source code 压缩包。
 2. 解压后，把 `excalidraw-pi-assistant` 文件夹复制到 `<Vault>/.obsidian/plugins/`。文件夹内应直接包含 `main.js`、`manifest.json`、`styles.css`，不要多套一层目录。使用自定义配置目录时，相应替换 `.obsidian`。

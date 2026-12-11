@@ -6,7 +6,7 @@ A floating local-Pi chat panel inside an Obsidian Excalidraw canvas. Keep the ca
 
 [Download the Beta](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.4) · [Installation / 安装说明](INSTALL.md) · [Report an issue](https://github.com/YannLex/obsidian-excalidraw-pi/issues)
 
-This Beta is distributed through GitHub Releases. It is not listed in Obsidian's Community Plugins directory yet.
+Available in the [Obsidian Community Plugins directory](https://community.obsidian.md/plugins/excalidraw-pi-assistant). Use **Add to Obsidian** on that page, or install the ZIP from GitHub Releases.
 
 ## Features
 
@@ -28,6 +28,10 @@ This Beta is distributed through GitHub Releases. It is not listed in Obsidian's
 This Beta has been tested on macOS. Windows and Linux have not been tested. Mobile is unsupported. The interface is currently primarily Chinese.
 
 ## Quick installation
+
+Install from the [community directory](https://community.obsidian.md/plugins/excalidraw-pi-assistant) using **Add to Obsidian**, then enable **Excalidraw Pi Assistant**. Install Excalidraw and configure local Pi first, as described below.
+
+For manual installation:
 
 1. Download **`excalidraw-pi-assistant-0.5.4-beta.zip`** from the [Release](https://github.com/YannLex/obsidian-excalidraw-pi/releases/tag/0.5.4). Do not use GitHub's automatically generated “Source code” archive for installation.
 2. Extract it and copy the `excalidraw-pi-assistant` folder into `<Vault>/.obsidian/plugins/`.
