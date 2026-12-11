@@ -121,3 +121,28 @@ test('each message exposes a copy button that copies the live message body witho
  assert.deepEqual(clipboardWrites,['流式更新后的回复\n第二行']);assert.equal(copy.attributes['aria-label'],'已复制');
  copy.events.pointerleave();assert.equal(copy.attributes['aria-label'],'复制消息');
 });
+test('new sessions apply the last manually selected model before its supported thinking level',async()=>{
+ const {panel,calls}=sessionPanel();
+ panel.plugin.settings.newSessionDefaults={model:'provider/model/with/slashes',thinking:'high'};
+ panel.models=[{provider:'provider',id:'model/with/slashes'}];
+ const requests=[];panel.client.request=async(type,data)=>{calls.push(type);requests.push([type,data]);return type==='get_available_thinking_levels'?{levels:['off','medium','high']}:{};};
+ await panel.newSession();
+ assert.deepEqual(calls,['new_session','set_model','get_available_thinking_levels','set_thinking_level']);
+ assert.deepEqual(JSON.parse(JSON.stringify(requests[1][1])),{provider:'provider',modelId:'model/with/slashes'});assert.equal(requests[3][1].level,'high');
+});
+test('does not apply an unsupported default thinking level or an unavailable model',async()=>{
+ const {panel,calls}=sessionPanel();panel.models=[{provider:'p',id:'m'}];
+ panel.client.request=async type=>{calls.push(type);return type==='get_available_thinking_levels'?{levels:['off']}:{};};
+ await panel.applyNewSessionDefaults({model:'p/m',thinking:'high'});assert.deepEqual(calls,['set_model','get_available_thinking_levels']);
+ calls.length=0;await panel.applyNewSessionDefaults({model:'removed/model',thinking:'high'});assert.deepEqual(calls,[]);
+});
+test('manual selection persists confirmed model and thinking as new-session defaults',async()=>{
+ const {panel}=sessionPanel();panel.models=[{provider:'p',id:'m'}];panel.model={value:'p/m'};panel.thinking={value:'high'};
+ panel.refreshConfiguration=async()=>{panel.thinking.value='medium';};
+ await panel.configure('model');assert.deepEqual(JSON.parse(JSON.stringify(panel.plugin.settings.newSessionDefaults)),{model:'p/m',thinking:'medium'});
+});
+test('history restoration preserves remembered defaults and does not reapply them to the old session',async()=>{
+ const {panel,calls}=sessionPanel();const preferences={model:'p/latest',thinking:'high'};panel.plugin.settings.newSessionDefaults=preferences;
+ panel.session.previousSessions=[{messages:[{role:'user',text:'old'}],sessionFile:'old-native.jsonl',model:'p/old',thinking:'off'}];
+ await panel.switchSession(0);assert.deepEqual(calls,['switch_session']);assert.equal(panel.plugin.settings.newSessionDefaults,preferences);
+});
