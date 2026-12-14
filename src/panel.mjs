@@ -227,20 +227,37 @@ export class ChatPanel {
     this.historyButton.disabled = value || this.configuring || !this.client || this.client.closed;
   }
   updateTabActivity() {
-    if ((!this.busy && !this.session.unread) || this.destroyed || this.detached || this.view.file?.path !== this.path) {
-      this.tabActivity?.remove();
-      this.tabActivity = null;
-      return;
+    this.activityIcons ??= new Map();
+    const containers = new Set(), workspace = this.plugin.app?.workspace;
+    if ((this.busy || this.session.unread) && !this.destroyed) {
+      const views = workspace?.getLeavesOfType('excalidraw').map(leaf => leaf.view) ?? [this.view];
+      for (const view of views) if (view.file?.path === this.path) {
+        const tab = view.leaf?.tabHeaderEl?.querySelector('.workspace-tab-header-status-container');
+        const heading = view.containerEl?.querySelector('.view-header-title-container');
+        if (tab) containers.add(tab);
+        if (heading) containers.add(heading);
+      }
+      for (const { view } of workspace?.getLeavesOfType('file-explorer') ?? []) {
+        for (const row of view.containerEl?.querySelectorAll('.nav-file-title[data-path]') ?? []) {
+          if (row.getAttribute('data-path') === this.path) containers.add(row);
+        }
+      }
     }
-    const container = this.view.leaf?.tabHeaderEl?.querySelector('.workspace-tab-header-status-container');
-    if (!container) return;
-    this.tabActivity ??= this.el('span', 'edpi-tab-activity');
-    this.tabActivity.className = this.busy ? 'edpi-tab-activity' : 'edpi-tab-activity edpi-tab-unread';
-    if (this.tabActivity.parentElement !== container) container.append(this.tabActivity);
-    this.tabActivity.setAttribute('role', 'img');
+    for (const [container, icon] of this.activityIcons) if (!containers.has(container)) {
+      icon.remove(); this.activityIcons.delete(container);
+    }
     const label = this.busy ? 'Pi 正在工作…' : 'Pi 已完成 · 尚未查看';
-    this.localize(this.tabActivity, label, 'aria-label');
-    this.localize(this.tabActivity, label, 'title');
+    for (const container of containers) {
+      let icon = this.activityIcons.get(container);
+      if (!icon) { icon = this.el('span', '', container); this.activityIcons.set(container, icon); }
+      icon.className = this.busy ? 'edpi-tab-activity' : 'edpi-tab-activity edpi-tab-unread';
+      if (icon.parentElement !== container) container.append(icon);
+      icon.setAttribute('role', 'img');
+      this.localize(icon, label, 'aria-label');
+      this.localize(icon, label, 'title');
+    }
+    const current = this.view.leaf?.tabHeaderEl?.querySelector('.workspace-tab-header-status-container');
+    this.tabActivity = this.activityIcons.get(current) ?? null;
   }
   isViewed() {
     return !this.detached && this.view.file?.path === this.path && this.plugin.app?.workspace.getMostRecentLeaf?.()?.view === this.view;

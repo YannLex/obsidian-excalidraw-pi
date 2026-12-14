@@ -17,6 +17,7 @@ export default class ExcalidrawPiAssistant extends Plugin {
     this.data.sessions = saved?.sessions ?? {};
     this.panels = new Map();
     this.backgroundPanels = new Map();
+    this.activityObservers = new Map();
     this.saveQueue = Promise.resolve();
     this.addSettingTab(new AssistantSettings(this.app, this));
     this.addCommand({ id: 'toggle-chat', name: this.t('切换当前画布的 Pi 绘图聊天'), callback: () => {
@@ -42,6 +43,7 @@ export default class ExcalidrawPiAssistant extends Plugin {
   }
   syncPanels() {
     if (this.unloading) return;
+    this.observeFileActivity();
     const active = this.app.workspace.getMostRecentLeaf?.()?.view;
     const byPath = new Map();
     for (const { view } of this.app.workspace.getLeavesOfType('excalidraw')) {
@@ -75,9 +77,25 @@ export default class ExcalidrawPiAssistant extends Plugin {
       void panel.flushPendingOutput();
     }
     for (const [path, panel] of this.backgroundPanels) {
+      panel.updateTabActivity();
       if (!panel.busy && !panel.importing && !panel.session.unread && !panel.session.pendingOutput) {
         panel.dispose(); this.backgroundPanels.delete(path);
       }
+    }
+  }
+  observeFileActivity() {
+    const roots = new Set(this.app.workspace.getLeavesOfType('file-explorer').map(leaf => leaf.view.containerEl).filter(Boolean));
+    for (const [root, observer] of this.activityObservers) if (!roots.has(root)) {
+      observer.disconnect(); this.activityObservers.delete(root);
+    }
+    for (const root of roots) if (!this.activityObservers.has(root)) {
+      const observer = new root.ownerDocument.defaultView.MutationObserver(records => {
+        if (this.unloading) return;
+        const changed = records.some(record => record.type === 'attributes' || [...record.addedNodes, ...record.removedNodes].some(node => !node.classList?.contains('edpi-tab-activity')));
+        if (changed) for (const panel of this.allPanels()) panel.updateTabActivity();
+      });
+      observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-path'] });
+      this.activityObservers.set(root, observer);
     }
   }
   createEA(view) {
@@ -92,6 +110,8 @@ export default class ExcalidrawPiAssistant extends Plugin {
   }
   onunload() {
     this.unloading = true;
+    for (const observer of this.activityObservers.values()) observer.disconnect();
+    this.activityObservers.clear();
     for (const panel of this.panels.values()) panel.dispose();
     for (const panel of this.backgroundPanels.values()) panel.dispose();
     this.panels.clear();

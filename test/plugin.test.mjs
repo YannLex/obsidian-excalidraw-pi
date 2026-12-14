@@ -178,11 +178,45 @@ test('tab activity belongs to its canvas, updates its language, and is removed w
  panel.setBusy(false);assert.equal(container.children.length,0);
  panel.session.unread=true;panel.updateTabActivity();
  assert.match(panel.tabActivity.className,/edpi-tab-unread/);assert.equal(panel.tabActivity.title,'Pi finished · Unread');
- panel.plugin.app={workspace:{getMostRecentLeaf:()=>({view:{}})}};panel.acknowledge();assert.equal(panel.session.unread,true);
+ panel.plugin.app={workspace:{getMostRecentLeaf:()=>({view:{}}),getLeavesOfType:type=>type==='excalidraw'?[{view:panel.view}]:[]}};panel.acknowledge();assert.equal(panel.session.unread,true);
  panel.plugin.app.workspace.getMostRecentLeaf=()=>({view:panel.view});panel.acknowledge();assert.equal(panel.session.unread,false);assert.equal(container.children.length,0);
  panel.setBusy(true);panel.root={remove(){}};panel.client.dispose=()=>{};panel.clearMessageRenders=()=>{};
  panel.dispose();assert.equal(container.children.length,0);
  panel.setBusy(true);assert.equal(container.children.length,0);
+});
+test('file activity reaches duplicate tabs, the filename header and file explorer while detached',()=>{
+ const {panel}=sessionPanel();
+ const container=()=>({children:[],append(el){this.children.push(el);el.parentElement=this;}});
+ const first=container(),second=container(),heading=container(),row=container();row.getAttribute=()=>panel.path;
+ const otherRow=container();otherRow.getAttribute=()=> 'other.excalidraw.md';
+ const view=(tab,title)=>({file:{path:panel.path},leaf:{tabHeaderEl:{querySelector:()=>tab}},containerEl:{querySelector:()=>title}});
+ panel.view=view(first,heading);
+ const duplicate=view(second,null),explorer={containerEl:{querySelectorAll:()=>[row,otherRow]}};
+ let visibleRows=[row,otherRow];explorer.containerEl.querySelectorAll=()=>visibleRows;
+ panel.plugin.app={workspace:{getLeavesOfType:type=>type==='excalidraw'?[{view:panel.view},{view:duplicate}]:[{view:explorer}]}};
+ panel.el=()=>({setAttribute(){},remove(){this.parentElement.children=this.parentElement.children.filter(e=>e!==this);this.parentElement=null;}});
+ panel.busy=true;panel.updateTabActivity();
+ for(const el of [first,second,heading,row])assert.equal(el.children.length,1);
+ assert.equal(otherRow.children.length,0);panel.updateTabActivity();assert.equal(row.children.length,1);
+ panel.detached=true;panel.view.file={path:'other.excalidraw.md'};panel.updateTabActivity();
+ assert.equal(first.children.length,0);assert.equal(row.children.length,1,'file list must still show background work');
+ const replacement=container();replacement.getAttribute=()=>panel.path;visibleRows=[replacement];panel.updateTabActivity();
+ assert.equal(row.children.length,0);assert.equal(replacement.children.length,1,'recycled file rows must regain the badge');
+ panel.busy=false;panel.session.unread=true;panel.updateTabActivity();assert.match(replacement.children[0].className,/edpi-tab-unread/);
+ panel.destroyed=true;panel.updateTabActivity();for(const el of [first,second,heading,row,replacement])assert.equal(el.children.length,0);
+});
+test('file explorer redraws refresh badges without reacting to their own insertion',async()=>{
+ const {plugin}=await setup();let callback,refreshes=0,disconnected=false;
+ const root={ownerDocument:{defaultView:{MutationObserver:class{
+  constructor(fn){callback=fn}observe(){}disconnect(){disconnected=true}
+ }}}};
+ plugin.app.workspace.getLeavesOfType=type=>type==='file-explorer'?[{view:{containerEl:root}}]:[];
+ for(const p of plugin.panels.values())p.updateTabActivity=()=>refreshes++;
+ plugin.observeFileActivity();plugin.observeFileActivity();assert.equal(plugin.activityObservers.size,1);
+ callback([{type:'childList',addedNodes:[{classList:{contains:()=>true}}],removedNodes:[]}]);assert.equal(refreshes,0);
+ callback([{type:'childList',addedNodes:[{classList:{contains:()=>false}}],removedNodes:[]}]);assert.equal(refreshes,1);
+ callback([{type:'attributes'}]);assert.equal(refreshes,2);
+ plugin.onunload();assert.equal(disconnected,true);assert.equal(plugin.activityObservers.size,0);
 });
 test('deferred results are applied only to the reopened original canvas',async()=>{
  const {panel}=sessionPanel();let elements=[],saved=0,commits=0;
