@@ -160,8 +160,7 @@ export class ChatPanel {
     this.chat.hidden = value;
     this.restore.hidden = !value;
     if (value) {
-      this.root.style.width = '';
-      this.root.style.height = '';
+      Object.assign(this.root.style, { left: '', top: '', right: '', bottom: '', width: '', height: '' });
       this.root.classList.remove('edpi-sized');
     } else this.applyWindow();
     if (!value) { this.input.focus(); this.history.scrollTop = this.history.scrollHeight; }

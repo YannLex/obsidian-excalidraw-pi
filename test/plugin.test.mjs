@@ -81,6 +81,21 @@ function sessionPanel(result = {}) {
   });
   return {panel,old,calls,clipboardWrites,markdownCalls};
 }
+test('minimized moved panels return to the canvas anchor and restore their saved window without resetting the session', () => {
+  const {panel,old,calls}=sessionPanel();
+  const geometry={...old.window},messages=panel.messages,client=panel.client;
+  panel.root={style:{left:'700px',top:'480px',right:'auto',bottom:'auto',width:'380px',height:'440px'},classList:{remove(){}}};
+  panel.chat={hidden:false};panel.restore={hidden:true};
+  let restored;
+  panel.applyWindow=()=>{restored={...panel.session.window};};
+  panel.setCollapsed(true);
+  assert.equal(panel.chat.hidden,true);assert.equal(panel.restore.hidden,false);
+  for(const property of ['left','top','right','bottom','width','height'])assert.equal(panel.root.style[property],'',property+' must not retain expanded-window geometry');
+  assert.deepEqual(panel.session.window,geometry);
+  panel.setCollapsed(false);
+  assert.equal(panel.chat.hidden,false);assert.equal(panel.restore.hidden,true);
+  assert.deepEqual(restored,geometry);assert.equal(panel.messages,messages);assert.equal(panel.client,client);assert.equal(panel.input.value,'draft');assert.deepEqual(calls,[]);
+});
 test('new session resets Pi and chat while preserving window geometry and prior history', async () => {
   const {panel,old,calls}=sessionPanel();await panel.newSession();
   assert.deepEqual(calls,['new_session']);assert.equal(panel.messages.length,0);assert.equal(panel.session.sessionFile,'new.jsonl');
