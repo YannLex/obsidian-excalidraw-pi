@@ -16,6 +16,7 @@ export default class ExcalidrawPiAssistant extends Plugin {
     if ([oldDefault, DEFAULT_SYSTEM_PROMPT, ENGLISH_SYSTEM_PROMPT].includes(this.data.settings.systemPrompt)) this.data.settings.systemPrompt = defaultSystemPrompt(this.language);
     this.data.sessions = saved?.sessions ?? {};
     this.panels = new Map();
+    this.backgroundPanels = new Map();
     this.saveQueue = Promise.resolve();
     this.addSettingTab(new AssistantSettings(this.app, this));
     this.addCommand({ id: 'toggle-chat', name: this.t('切换当前画布的 Pi 绘图聊天'), callback: () => {
@@ -27,11 +28,13 @@ export default class ExcalidrawPiAssistant extends Plugin {
     } });
     this.registerEvent(this.app.workspace.on('layout-change', () => this.syncPanels()));
     this.registerEvent(this.app.workspace.on('file-open', () => this.syncPanels()));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.syncPanels()));
     this.app.workspace.onLayoutReady(() => this.syncPanels());
   }
   get language() { return resolveLanguage(this.settings.language, getLanguage?.() ?? 'en'); }
   t(key, values) { return translate(this.language, key, values); }
   get settings() { return this.data.settings; }
+  allPanels() { return new Set([...this.panels.values(), ...this.backgroundPanels.values()]); }
   persist() {
     const snapshot = JSON.parse(JSON.stringify(this.data));
     this.saveQueue = this.saveQueue.catch(() => {}).then(() => this.saveData(snapshot));
@@ -39,14 +42,41 @@ export default class ExcalidrawPiAssistant extends Plugin {
   }
   syncPanels() {
     if (this.unloading) return;
-    const views = new Set(this.app.workspace.getLeavesOfType('excalidraw').map(l => l.view));
+    const active = this.app.workspace.getMostRecentLeaf?.()?.view;
+    const byPath = new Map();
+    for (const { view } of this.app.workspace.getLeavesOfType('excalidraw')) {
+      if (!view.file) continue;
+      const previous = byPath.get(view.file.path);
+      if (!previous || view === active || (previous !== active && this.panels.has(view))) byPath.set(view.file.path, view);
+    }
+    const views = new Set(byPath.values());
     for (const [view, panel] of this.panels) {
-      if (!views.has(view) || view.file?.path !== panel.path || !panel.root.isConnected) { panel.dispose(); this.panels.delete(view); }
+      if (views.has(view) && view.file?.path === panel.path) {
+        if (!panel.root.isConnected) panel.attach(view);
+      } else {
+        if (panel.busy || panel.importing || panel.session.pendingOutput || panel.session.unread) {
+          panel.detach();
+          this.backgroundPanels.set(panel.path, panel);
+        } else panel.dispose();
+        this.panels.delete(view);
+      }
     }
     for (const view of views) {
       if (view.file && view.contentEl && !this.panels.has(view)) {
-        const panel = new ChatPanel(this, view);
+        let panel = this.backgroundPanels.get(view.file.path);
+        if (panel) { this.backgroundPanels.delete(view.file.path); panel.attach(view); }
+        else panel = new ChatPanel(this, view);
         this.panels.set(view, panel);
+      }
+    }
+    for (const panel of this.panels.values()) {
+      panel.acknowledge();
+      panel.updateTabActivity();
+      void panel.flushPendingOutput();
+    }
+    for (const [path, panel] of this.backgroundPanels) {
+      if (!panel.busy && !panel.importing && !panel.session.unread && !panel.session.pendingOutput) {
+        panel.dispose(); this.backgroundPanels.delete(path);
       }
     }
   }
@@ -63,7 +93,9 @@ export default class ExcalidrawPiAssistant extends Plugin {
   onunload() {
     this.unloading = true;
     for (const panel of this.panels.values()) panel.dispose();
+    for (const panel of this.backgroundPanels.values()) panel.dispose();
     this.panels.clear();
+    this.backgroundPanels.clear();
   }
 }
 
@@ -79,19 +111,19 @@ class AssistantSettings extends PluginSettingTab {
       plugin.settings.language = value;
       if (usesDefaultPrompt) plugin.settings.systemPrompt = defaultSystemPrompt(plugin.language);
       await plugin.persist();
-      for (const panel of plugin.panels.values()) panel.updateLanguage();
+      for (const panel of plugin.allPanels()) panel.updateLanguage();
       this.display();
     }));
     new Setting(containerEl).setName(t('背景透明度')).setDesc(t('只调整画布内聊天面板的背景，文字与控件保持清晰。0% 为不透明。')).addSlider(slider => slider.setLimits(0, 100, 1).setValue(plugin.settings.transparency).setDynamicTooltip().onChange(async value => {
       plugin.settings.transparency = value;
-      for (const panel of plugin.panels.values()) panel.updateAppearance();
+      for (const panel of plugin.allPanels()) panel.updateAppearance();
       await plugin.persist();
     }));
     containerEl.createEl('h3', { text: t('AI Agents') });
     new Setting(containerEl).setName(t('Pi')).setDesc(t('直接使用本机 Pi 及其自身配置。')).addToggle(toggle => toggle.setValue(plugin.settings.piEnabled).onChange(async value => {
       plugin.settings.piEnabled = value;
       await plugin.persist();
-      for (const panel of [...plugin.panels.values()]) panel.reconnect();
+      for (const panel of plugin.allPanels()) panel.reconnect();
     }));
     new Setting(containerEl).setName(t('Pi 可执行文件')).setDesc(t('填写可执行文件路径或 PATH 中的命令名；不包含命令行参数。修改后点击重新连接。')).addText(text => text.setPlaceholder('pi').setValue(plugin.settings.piCommand).onChange(async value => {
       plugin.settings.piCommand = value.trim() || 'pi';
@@ -107,7 +139,7 @@ class AssistantSettings extends PluginSettingTab {
       this.display();
     }));
     new Setting(containerEl).setName(t('连接 Pi')).setDesc(t('重新连接并刷新可用模型和 thinking levels。')).addButton(button => button.setButtonText(t('重新连接')).onClick(() => {
-      for (const panel of [...plugin.panels.values()]) panel.reconnect();
+      for (const panel of plugin.allPanels()) panel.reconnect();
     }));
   }
 }

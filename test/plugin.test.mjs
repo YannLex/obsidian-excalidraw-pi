@@ -60,6 +60,34 @@ test('disabling Pi persists the setting and reconnects each panel once', async (
 test('transparency updates open panels and survives saved-data roundtrip', async () => {
   const s = await setup();await s.row('背景透明度').control.change(37);assert.equal(s.plugin.saved.settings.transparency,37);assert.equal(s.count(),0);s.plugin.onunload();assert.equal(s.plugin.panels.size,0);
 });
+test('switching files parks a running panel and reattaches the same Pi task on return',async()=>{
+ const {plugin}=await setup();plugin.panels.clear();
+ const original={file:{path:'a.excalidraw.md'}},returned={file:{path:'a.excalidraw.md'},contentEl:{}};
+ let disposed=0,detached=0,attached=0;
+ const panel={path:original.file.path,view:original,busy:true,session:{},root:{isConnected:false},
+  dispose(){disposed++},detach(){detached++},attach(view){attached++;this.view=view;this.root.isConnected=true;},updateTabActivity(){},acknowledge(){},flushPendingOutput(){}};
+ plugin.panels.set(original,panel);plugin.app.workspace.getLeavesOfType=()=>[];
+ plugin.syncPanels();assert.equal(disposed,0);assert.equal(detached,1);assert.equal(plugin.backgroundPanels.get(panel.path),panel);
+ plugin.app.workspace.getLeavesOfType=()=>[{view:returned}];plugin.syncPanels();
+ assert.equal(plugin.panels.get(returned),panel);assert.equal(attached,1);assert.equal(plugin.backgroundPanels.size,0);
+ plugin.onunload();assert.equal(disposed,1);
+});
+test('Excalidraw rebuilding its content does not restart an idle or connecting Pi',async()=>{
+ const {plugin}=await setup();plugin.panels.clear();const view={file:{path:'a.excalidraw.md'}};
+ let attached=0;const panel={path:view.file.path,session:{},root:{isConnected:false},attach(){attached++},dispose(){assert.fail('must not dispose a panel for the same open canvas')},acknowledge(){},updateTabActivity(){},flushPendingOutput(){}};
+ plugin.panels.set(view,panel);plugin.app.workspace.getLeavesOfType=()=>[{view}];plugin.syncPanels();
+ assert.equal(attached,1);assert.equal(plugin.panels.get(view),panel);
+});
+test('opening the same running canvas in another tab moves its UI without starting a second Pi',async()=>{
+ const {plugin}=await setup();plugin.panels.clear();
+ const first={file:{path:'a.excalidraw.md'},contentEl:{}},second={file:{path:first.file.path},contentEl:{}};
+ let active=first,moves=0;const panel={path:first.file.path,view:first,busy:true,session:{},root:{isConnected:true},
+  detach(){},attach(view){moves++;this.view=view},dispose(){assert.fail('running Pi must survive duplicate tabs')},acknowledge(){},updateTabActivity(){},flushPendingOutput(){}};
+ plugin.panels.set(first,panel);plugin.app.workspace.getLeavesOfType=()=>[{view:first},{view:second}];plugin.app.workspace.getMostRecentLeaf=()=>({view:active});
+ active=second;plugin.syncPanels();assert.equal(plugin.panels.get(second),panel);assert.equal(moves,1);
+ plugin.syncPanels();assert.equal(moves,1);assert.equal(plugin.panels.size,1);
+ active=first;plugin.syncPanels();assert.equal(plugin.panels.get(first),panel);assert.equal(moves,2);
+});
 
 function sessionPanel(result = {}) {
   const module = { exports: {} };
@@ -95,6 +123,14 @@ test('minimized moved panels return to the canvas anchor and restore their saved
   panel.setCollapsed(false);
   assert.equal(panel.chat.hidden,false);assert.equal(panel.restore.hidden,true);
   assert.deepEqual(restored,geometry);assert.equal(panel.messages,messages);assert.equal(panel.client,client);assert.equal(panel.input.value,'draft');assert.deepEqual(calls,[]);
+});
+test('a drawing returned after navigation is deferred instead of written into the other file',async()=>{
+ const {panel}=sessionPanel();const other={file:{path:'other.excalidraw.md'},excalidrawAPI:{}};
+ panel.view=other;panel.plugin.app={vault:{adapter:{getBasePath:()=>'/vault'}},workspace:{getLeavesOfType:()=>[{view:other}]}};
+ const raw=JSON.stringify({kind:'drawing',nodes:[{id:'a',label:'Original canvas'}]});
+ const snapshot={path:'canvas',elements:[]};
+ assert.equal(await panel.importOutput(raw,snapshot,123),null);
+ assert.equal(panel.session.pendingOutput.raw,raw);assert.equal(panel.session.pendingOutput.snapshot.path,'canvas');
 });
 test('new session resets Pi and chat while preserving window geometry and prior history', async () => {
   const {panel,old,calls}=sessionPanel();await panel.newSession();
@@ -132,7 +168,7 @@ test('chat forwards ordinary user text once without selecting skills or asking f
 test('tab activity belongs to its canvas, updates its language, and is removed when idle or disposed',()=>{
  const {panel}=sessionPanel();delete panel.setBusy;
  const container={children:[],append(el){this.children.push(el);el.parentElement=this;}};
- panel.view={leaf:{tabHeaderEl:{querySelector:selector=>{assert.equal(selector,'.workspace-tab-header-status-container');return container;}}},contentEl:{classList:{remove(){}}}};
+ panel.view={file:{path:panel.path},leaf:{tabHeaderEl:{querySelector:selector=>{assert.equal(selector,'.workspace-tab-header-status-container');return container;}}},contentEl:{classList:{remove(){}}}};
  panel.el=()=>({attributes:{},setAttribute(k,v){this.attributes[k]=v},remove(){this.parentElement.children=this.parentElement.children.filter(el=>el!==this);this.parentElement=null;}});
  for(const key of ['sendButton','stopButton','model','thinking','newSessionButton','historyButton'])panel[key]={options:[]};
  panel.setBusy(true);panel.setBusy(true);
@@ -140,9 +176,27 @@ test('tab activity belongs to its canvas, updates its language, and is removed w
  assert.equal(panel.tabActivity.attributes['aria-label'],'Pi 正在工作…');
  panel.plugin.language='en';panel.updateTabActivity();assert.equal(panel.tabActivity.title,'Pi is working…');
  panel.setBusy(false);assert.equal(container.children.length,0);
+ panel.session.unread=true;panel.updateTabActivity();
+ assert.match(panel.tabActivity.className,/edpi-tab-unread/);assert.equal(panel.tabActivity.title,'Pi finished · Unread');
+ panel.plugin.app={workspace:{getMostRecentLeaf:()=>({view:{}})}};panel.acknowledge();assert.equal(panel.session.unread,true);
+ panel.plugin.app.workspace.getMostRecentLeaf=()=>({view:panel.view});panel.acknowledge();assert.equal(panel.session.unread,false);assert.equal(container.children.length,0);
  panel.setBusy(true);panel.root={remove(){}};panel.client.dispose=()=>{};panel.clearMessageRenders=()=>{};
  panel.dispose();assert.equal(container.children.length,0);
  panel.setBusy(true);assert.equal(container.children.length,0);
+});
+test('deferred results are applied only to the reopened original canvas',async()=>{
+ const {panel}=sessionPanel();let elements=[],saved=0,commits=0;
+ const target={file:{path:'canvas'},excalidrawAPI:{getSceneElements:()=>elements},save:async()=>{saved++}};
+ const other={file:{path:'other'},excalidrawAPI:{getSceneElements:()=>[],updateScene:()=>assert.fail('must not write into the other file')}};
+ const ea={setView(view){assert.equal(view,target)},setStyle(){},copyViewElementsToEAforEditing(){},addText(){return 'new'},getElements:()=>[{id:'new'}],async addElementsToView(){commits++;elements=[{id:'new'}];return true},destroy(){}};
+ panel.plugin.createEA=()=>ea;
+ let leaves=[{view:other}];
+ panel.plugin.app={vault:{adapter:{getBasePath:()=>'/vault'}},workspace:{getLeavesOfType:()=>leaves}};
+ const raw=JSON.stringify({kind:'drawing',nodes:[{id:'a',label:'Original canvas'}]});
+ panel.view=other;await panel.importOutput(raw,{path:'canvas',elements:[]},123);assert.equal(commits,0);
+ panel.view=target;leaves=[{view:other},{view:target}];await panel.flushPendingOutput();
+ assert.equal(commits,1);assert.equal(saved,1);assert.equal(panel.session.pendingOutput,undefined);assert.equal(panel.session.lastResult.path,'canvas');
+ await panel.flushPendingOutput();assert.equal(commits,1,'repeated layout changes must not import twice');
 });
 for(const outcome of ['success','failure','stop'])test('chat clears its busy state after '+outcome,async()=>{
  const {panel}=sessionPanel(),states=[];

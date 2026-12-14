@@ -227,7 +227,7 @@ export class ChatPanel {
     this.historyButton.disabled = value || this.configuring || !this.client || this.client.closed;
   }
   updateTabActivity() {
-    if (!this.busy || this.destroyed) {
+    if ((!this.busy && !this.session.unread) || this.destroyed || this.detached || this.view.file?.path !== this.path) {
       this.tabActivity?.remove();
       this.tabActivity = null;
       return;
@@ -235,10 +235,41 @@ export class ChatPanel {
     const container = this.view.leaf?.tabHeaderEl?.querySelector('.workspace-tab-header-status-container');
     if (!container) return;
     this.tabActivity ??= this.el('span', 'edpi-tab-activity');
+    this.tabActivity.className = this.busy ? 'edpi-tab-activity' : 'edpi-tab-activity edpi-tab-unread';
     if (this.tabActivity.parentElement !== container) container.append(this.tabActivity);
     this.tabActivity.setAttribute('role', 'img');
-    this.localize(this.tabActivity, 'Pi 正在工作…', 'aria-label');
-    this.localize(this.tabActivity, 'Pi 正在工作…', 'title');
+    const label = this.busy ? 'Pi 正在工作…' : 'Pi 已完成 · 尚未查看';
+    this.localize(this.tabActivity, label, 'aria-label');
+    this.localize(this.tabActivity, label, 'title');
+  }
+  isViewed() {
+    return !this.detached && this.view.file?.path === this.path && this.plugin.app?.workspace.getMostRecentLeaf?.()?.view === this.view;
+  }
+  acknowledge() {
+    if (!this.busy && this.session.unread && this.isViewed()) {
+      this.session.unread = false;
+      this.updateTabActivity();
+      void this.plugin.persist();
+    }
+  }
+  detach() {
+    this.session.draft = this.input.value;
+    this.detached = true;
+    this.gestureCleanup?.();
+    this.windowObserver?.disconnect();
+    this.root.remove();
+    this.view.contentEl.classList.remove('edpi-host');
+    this.updateTabActivity();
+  }
+  attach(view) {
+    this.view = view;
+    this.doc = view.contentEl.ownerDocument;
+    this.detached = false;
+    view.contentEl.classList.add('edpi-host');
+    view.contentEl.append(this.root);
+    this.windowObserver?.observe(view.contentEl);
+    this.applyWindow();
+    this.updateTabActivity();
   }
   sessionRecord() {
     return { messages: this.messages, sessionFile: this.session.sessionFile, lastResult: this.session.lastResult, draft: this.input.value, model: this.session.model, thinking: this.session.thinking };
@@ -277,7 +308,7 @@ export class ChatPanel {
     if (!archives.length) this.ui('p', 'edpi-muted', this.sessionList, '暂无历史会话。点击「＋」开始新的会话。');
   }
   async switchSession(index) {
-    if (this.busy || this.configuring || this.destroyed || !this.client || this.client.closed) return;
+    if (this.busy || this.importing || this.session.pendingOutput || this.configuring || this.destroyed || !this.client || this.client.closed) return;
     const archives = this.session.previousSessions ?? [], target = archives[index];
     if (!target) return;
     this.configuring = true;
@@ -305,7 +336,7 @@ export class ChatPanel {
     }
   }
   async newSession() {
-    if (this.busy || this.configuring || this.destroyed || !this.client || this.client.closed || !this.plugin.settings.piEnabled) return;
+    if (this.busy || this.importing || this.session.pendingOutput || this.configuring || this.destroyed || !this.client || this.client.closed || !this.plugin.settings.piEnabled) return;
     this.configuring = true;
     this.setBusy(false);
     this.setStatus('正在创建新会话…');
@@ -514,20 +545,22 @@ export class ChatPanel {
   }
   async send() {
     const message = this.input.value;
-    if (!message.trim() || this.busy || this.destroyed || this.configuring || !this.plugin.settings.piEnabled) return;
+    if (!message.trim() || this.busy || this.session.pendingOutput || this.importing || this.destroyed || this.configuring || !this.plugin.settings.piEnabled) return;
     this.cancelled = false;
+    this.session.unread = false;
     this.setBusy(true);
     let answer, rendered;
     try {
-      await this.connect();
-      if (this.destroyed || this.cancelled) throw Error('已取消');
       const snapshot = captureCanvas(this.view);
       const startedAt = Date.now();
+      await this.connect();
+      if (this.destroyed || this.cancelled) throw Error('已取消');
       this.input.value = '';
       this.history.querySelector('.edpi-welcome')?.remove();
       this.messages.push({ role: 'user', text: message });
       this.renderMessage(this.messages.at(-1));
       answer = { role: 'assistant', text: '', progress: [] };
+      this.messages.push(answer);
       rendered = this.renderMessage(answer);
       this.setStatus('Pi 正在思考…');
       let streamed = '';
@@ -546,14 +579,11 @@ export class ChatPanel {
       try { result = await this.importOutput(raw, snapshot, startedAt); }
       catch (error) { this.setStatus('Pi 已回复 · 图形导入失败：{error}', { error: this.t(error.message) }); }
       if (result) {
-        this.lastResult = result;
-        this.session.lastResult = result;
-        answer.receiptKey = result.direct ? '✓ 当前画布文件已更新' : '✓ 已导入并保存 · {count} 个元素';
-        answer.receiptValues = { count: result.ids.length };
-        answer.receipt = this.t(answer.receiptKey, answer.receiptValues);
+        this.recordResult(result, answer);
         this.ui('div', 'edpi-receipt', rendered.row, answer.receiptKey, answer.receiptValues);
         this.setStatus('绘制完成');
       }
+      this.session.unread = !this.isViewed();
     } catch (error) {
       if (this.destroyed) return;
       const text = this.cancelled ? this.t('已取消。') : this.t('Pi 请求失败：{error}', { error: this.t(error.message) });
@@ -564,47 +594,90 @@ export class ChatPanel {
     } finally {
       if (!this.destroyed) {
         if (answer?.progress) { finishProgress(answer.progress); rendered?.renderProgress?.(); }
-        if (answer) this.messages.push(answer);
+        if (answer && !this.messages.includes(answer)) this.messages.push(answer);
         this.session.messages = this.messages = this.messages.slice(-60);
-        await this.plugin.persist();
-        if (this.client && !this.client.closed) { await this.refreshConfiguration().catch(() => {}); await this.refreshUsage(); }
-        this.setBusy(false);
-        this.history.scrollTop = this.history.scrollHeight;
+        try {
+          await this.plugin.persist();
+          if (this.client && !this.client.closed) { await this.refreshConfiguration().catch(() => {}); await this.refreshUsage(); }
+        } finally {
+          this.setBusy(false);
+          this.history.scrollTop = this.history.scrollHeight;
+          this.plugin.syncPanels?.();
+        }
       }
     }
   }
   async importOutput(raw, snapshot, startedAt) {
     const app = this.plugin.app, base = app.vault.adapter.getBasePath();
+    const view = app.workspace.getLeavesOfType('excalidraw').map(leaf => leaf.view).find(view => view.file?.path === snapshot.path && view.excalidrawAPI);
+    const defer = () => {
+      this.session.pendingOutput = { raw, snapshot, startedAt };
+      this.setStatus('Pi 已回复 · 返回原画布后导入');
+      return null;
+    };
     let structured;
     try { structured = parsePlan(raw, snapshot.elements); } catch { /* Native Pi replies need no output schema. */ }
     if (structured && structured.kind !== 'clarification') {
+      if (!view) return defer();
       if (structured.scenePath) structured.scenePath = resolve(base, structured.scenePath);
       const plan = await loadScene(structured, structured.scenePath ? dirname(structured.scenePath) : base);
-      return applyPlan({ app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
+      return applyPlan({ app, view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
     }
     for (const path of drawingPaths(raw, this.client.toolEvents, base)) {
       let info;
       try { info = await stat(path); } catch { continue; }
       if (!info.isFile() || info.mtimeMs < startedAt) continue;
-      if (this.destroyed || this.cancelled || this.view.file?.path !== snapshot.path) throw Error('目标画布已关闭或切换');
+      if (this.destroyed || this.cancelled) throw Error('已取消');
       let plan;
       const rel = relative(base, path);
       if (path.endsWith('.excalidraw.md')) {
         const file = !rel.startsWith('..') && !isAbsolute(rel) ? app.vault.getAbstractFileByPath(rel) : null;
         if (!file) continue;
-        const scene = await this.view.containerEl.ownerDocument.defaultView.ExcalidrawAutomate.getSceneFromFile(file);
+        const scene = await this.doc.defaultView.ExcalidrawAutomate.getSceneFromFile(file);
         if (!scene?.elements) continue;
         if (rel === snapshot.path) {
           const before = new Map(snapshot.elements.map(e => [e.id, e]));
           const ids = scene.elements.filter(e => !before.has(e.id) || before.get(e.id).version !== e.version).map(e => e.id);
-          this.view.excalidrawAPI.updateScene({ elements: scene.elements });
+          if (view?.file?.path === snapshot.path) view.excalidrawAPI.updateScene({ elements: scene.elements });
           return { ids, path: snapshot.path, nodes: 0, edges: 0, updates: ids.length, direct: true };
         }
         plan = { kind: 'scene', elements: scene.elements, scenePath: path, nodes: [], edges: [], updates: [] };
       } else plan = await loadScene({ kind: 'scene', scenePath: path, nodes: [], edges: [], updates: [] }, dirname(path));
-      return applyPlan({ app, view: this.view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
+      if (!view) return defer();
+      return applyPlan({ app, view, snapshot, plan, createEA: view => this.plugin.createEA(view) });
     }
     return null;
+  }
+  recordResult(result, answer) {
+    this.session.lastResult = this.lastResult = result;
+    if (!answer) return;
+    answer.receiptKey = result.direct ? '✓ 当前画布文件已更新' : '✓ 已导入并保存 · {count} 个元素';
+    answer.receiptValues = { count: result.ids.length };
+    answer.receipt = this.t(answer.receiptKey, answer.receiptValues);
+  }
+  async flushPendingOutput() {
+    const pending = this.session.pendingOutput;
+    if (!pending || this.busy || this.detached || this.importing || this.destroyed || !this.view.excalidrawAPI || this.view.file?.path !== pending.snapshot.path) return;
+    this.importing = true;
+    try {
+      const result = await this.importOutput(pending.raw, pending.snapshot, pending.startedAt);
+      if (result) {
+        const answer = this.messages.findLast(message => message.role === 'assistant');
+        this.recordResult(result, answer);
+        this.setStatus('绘制完成');
+      }
+      delete this.session.pendingOutput;
+      this.renderConversation();
+    } catch (error) {
+      if (this.detached || this.view.file?.path !== pending.snapshot.path) this.setStatus('Pi 已回复 · 返回原画布后导入');
+      else {
+        delete this.session.pendingOutput;
+        this.setStatus('Pi 已回复 · 图形导入失败：{error}', { error: this.t(error.message) });
+      }
+    } finally {
+      this.importing = false;
+      await this.plugin.persist();
+    }
   }
   async stop() {
     this.cancelled = true;
@@ -618,13 +691,13 @@ export class ChatPanel {
     this.setBusy(!!this.busy);
   }
   reconnect() {
-    this.client?.dispose();
-    this.plugin.syncPanels();
     this.dispose();
-    this.plugin.panels.delete(this.view);
+    if (this.plugin.panels.get(this.view) === this) this.plugin.panels.delete(this.view);
+    if (this.plugin.backgroundPanels.get(this.path) === this) this.plugin.backgroundPanels.delete(this.path);
     this.plugin.syncPanels();
   }
   dispose() {
+    this.session.draft = this.input.value;
     this.destroyed = true;
     this.updateTabActivity();
     this.clearMessageRenders();
