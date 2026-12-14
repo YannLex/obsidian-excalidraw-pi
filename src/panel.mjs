@@ -129,6 +129,7 @@ export class ChatPanel {
       }
     }
     this.updateUsage(this.usage);
+    this.updateTabActivity();
   }
   el(tag, className = '', parent, text) {
     const element = this.doc.createElement(tag);
@@ -216,6 +217,7 @@ export class ChatPanel {
   }
   setBusy(value) {
     this.busy = value;
+    this.updateTabActivity();
     this.sendButton.hidden = value;
     this.stopButton.hidden = !value;
     this.sendButton.disabled = !this.client || this.client.closed || !this.plugin.settings.piEnabled || this.configuring;
@@ -223,6 +225,20 @@ export class ChatPanel {
     this.thinking.disabled = this.model.disabled || this.thinking.options.length <= 1;
     this.newSessionButton.disabled = value || this.configuring || !this.client || this.client.closed || !this.plugin.settings.piEnabled;
     this.historyButton.disabled = value || this.configuring || !this.client || this.client.closed;
+  }
+  updateTabActivity() {
+    if (!this.busy || this.destroyed) {
+      this.tabActivity?.remove();
+      this.tabActivity = null;
+      return;
+    }
+    const container = this.view.leaf?.tabHeaderEl?.querySelector('.workspace-tab-header-status-container');
+    if (!container) return;
+    this.tabActivity ??= this.el('span', 'edpi-tab-activity');
+    if (this.tabActivity.parentElement !== container) container.append(this.tabActivity);
+    this.tabActivity.setAttribute('role', 'img');
+    this.localize(this.tabActivity, 'Pi 正在工作…', 'aria-label');
+    this.localize(this.tabActivity, 'Pi 正在工作…', 'title');
   }
   sessionRecord() {
     return { messages: this.messages, sessionFile: this.session.sessionFile, lastResult: this.session.lastResult, draft: this.input.value, model: this.session.model, thinking: this.session.thinking };
@@ -610,6 +626,7 @@ export class ChatPanel {
   }
   dispose() {
     this.destroyed = true;
+    this.updateTabActivity();
     this.clearMessageRenders();
     this.gestureCleanup?.();
     this.windowObserver?.disconnect();

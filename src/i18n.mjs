@@ -1,4 +1,5 @@
 export const english = {
+  'Pi 正在工作…': 'Pi is working…',
   'Excalidraw Pi 绘图助手': 'Excalidraw Pi Assistant', '✦ 绘图 · Pi': '✦ Draw · Pi', 'Pi 绘图聊天': 'Pi drawing chat', '绘图助手': 'Drawing assistant',
   '新会话': 'New session', '历史会话': 'Session history', '打开插件设置': 'Open plugin settings', '收起聊天': 'Collapse chat', '拖动标题栏移动窗口': 'Drag the header to move the window',
   '当前画布 · {name}': 'Current canvas · {name}', '当前画布的历史会话': 'Session history for this canvas', '聊天记录': 'Conversation', '描述要画或调整的内容…': 'Describe what to draw or change…', '绘图聊天输入': 'Drawing chat input',

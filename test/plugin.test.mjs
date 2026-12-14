@@ -129,6 +129,37 @@ test('chat forwards ordinary user text once without selecting skills or asking f
  panel.importOutput=async()=>null;panel.plugin.persist=async()=>{};
  await panel.send();assert.deepEqual(sent,['  只回复收到\n']);assert.equal(panel.messages.at(-1).text,'收到');
 });
+test('tab activity belongs to its canvas, updates its language, and is removed when idle or disposed',()=>{
+ const {panel}=sessionPanel();delete panel.setBusy;
+ const container={children:[],append(el){this.children.push(el);el.parentElement=this;}};
+ panel.view={leaf:{tabHeaderEl:{querySelector:selector=>{assert.equal(selector,'.workspace-tab-header-status-container');return container;}}},contentEl:{classList:{remove(){}}}};
+ panel.el=()=>({attributes:{},setAttribute(k,v){this.attributes[k]=v},remove(){this.parentElement.children=this.parentElement.children.filter(el=>el!==this);this.parentElement=null;}});
+ for(const key of ['sendButton','stopButton','model','thinking','newSessionButton','historyButton'])panel[key]={options:[]};
+ panel.setBusy(true);panel.setBusy(true);
+ assert.equal(container.children.length,1);
+ assert.equal(panel.tabActivity.attributes['aria-label'],'Pi 正在工作…');
+ panel.plugin.language='en';panel.updateTabActivity();assert.equal(panel.tabActivity.title,'Pi is working…');
+ panel.setBusy(false);assert.equal(container.children.length,0);
+ panel.setBusy(true);panel.root={remove(){}};panel.client.dispose=()=>{};panel.clearMessageRenders=()=>{};
+ panel.dispose();assert.equal(container.children.length,0);
+ panel.setBusy(true);assert.equal(container.children.length,0);
+});
+for(const outcome of ['success','failure','stop'])test('chat clears its busy state after '+outcome,async()=>{
+ const {panel}=sessionPanel(),states=[];
+ panel.setBusy=value=>{panel.busy=value;states.push(value);};
+ panel.history={querySelector:()=>null};panel.connect=async()=>{};
+ panel.view={file:{path:'canvas'},getViewType:()=> 'excalidraw',excalidrawAPI:{getSceneElements:()=>[],getAppState:()=>({selectedElementIds:{}})}};
+ panel.renderMessage=()=>({renderText:async()=>{},row:{classList:{add(){}}}});
+ panel.importOutput=async()=>null;
+ panel.client.abort=async()=>{};
+ panel.client.prompt=async()=>{
+  assert.equal(panel.busy,true);
+  if(outcome==='stop')await panel.stop();
+  if(outcome==='failure')throw Error('request failed');
+  return 'done';
+ };
+ await panel.send();assert.deepEqual(states,[true,false]);assert.equal(panel.busy,false);
+});
 function messageElements(panel) {
  panel.el=(tag,className='',parent,text)=>{
   const el={tag,className,textContent:text??'',children:[],events:{},attributes:{},addEventListener(name,fn){this.events[name]=fn},setAttribute(name,value){this.attributes[name]=value}};
